@@ -159,3 +159,38 @@ def test_model_money_label_maps_to_money_kind():
     assert [(e["label"], e["kind"]) for e in body["entities"]] == [
         ("AMOUNT", "MONEY")
     ]
+
+
+def test_checksum_and_context_labels_map_to_canonical_kinds():
+    from anonymizer.service import TOKEN_KIND
+
+    expected = {
+        "ICE": "ID",
+        "CIN": "ID",
+        "SIREN": "ID",
+        "SIRET": "ID",
+        "RIB": "BANK",
+        "NIR": "SSN",
+        "ADDRESS": "ADDRESS",
+        "ORGANIZATION": "ORG",
+    }
+    for label, kind in expected.items():
+        assert TOKEN_KIND[label] == kind
+
+    text = "ICE 001234567000089 et 12 rue Hassan II"
+    ice = "001234567000089"
+    address = "12 rue Hassan II"
+    start_address = text.index(address)
+    entities = [
+        FakeEntity("ICE", text.index(ice), text.index(ice) + len(ice), ice),
+        FakeEntity("ADDRESS", start_address, start_address + len(address), address),
+    ]
+    masked, hits = mask(text, entities, [])
+    assert "[[ID_1]]" in masked
+    assert "[[ADDRESS_1]]" in masked
+    assert ice not in masked
+    assert address not in masked
+    assert {(hit["kind"], hit["value"]) for hit in hits} == {
+        ("ID", ice),
+        ("ADDRESS", address),
+    }

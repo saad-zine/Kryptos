@@ -2,7 +2,7 @@
 
 > **CV / portfolio write-up:** [docs/PROJECT_REPORT.md](docs/PROJECT_REPORT.md) — full project report with measured results, product strategy and monetization plan.
 
-Local-first chat wall for anonymizing documents and texts. Paste text or upload a file, get an anonymized version back. De-detection restores the original values locally. The detector, the web app and every model run on your machine — nothing is sent anywhere except the messages you deliberately relay to your own provider key.
+Local-first chat wall and document anonymizer. Paste text or upload a PDF/image, review detected PII, then download an anonymized copy. The fine-tuned detector, OCR, face detection, redaction and history run on your machine. Network calls happen only for model/WASM asset downloads and when you deliberately configure a provider or Groq key. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for the full data-flow map and retention rules.
 
 ## What you get
 
@@ -10,12 +10,13 @@ Local-first chat wall for anonymizing documents and texts. Paste text or upload 
 - **Chat wall** — send messages and files through your own model key; PII is replaced with stable tokens before anything is sent. Uploaded documents and images get a live **preview before sending**: toggle each detected value on or off (it is masked or left in clear), and switch face pixelation on or off for images. A staged trace shows each message moving through read → detect → tokenize → send, and replies are audited for the tokens they reference.
 - **Protected spans in replies** — tokens (or their restored values) are highlighted green in the answer, with an "Originals" toggle and a per-reply audit line.
 - **Direct upload** — drop a `.txt` file (or paste text) and download the anonymized copy, with confidence scores and a threshold control.
-- **Optional Groq detector** — add a Groq API key in the Anonymize tab to find sensitive spans with Groq alongside the local model. The key stays in browser storage; detection text is sent to Groq for that pass, and long documents stay on the local model.
+- **Optional Groq detector** — add a Groq API key in the Anonymize tab to find sensitive spans with Groq alongside the local model. The key stays in browser storage. When enabled, source text up to 24k characters per pass is sent to Groq through the app's relay for that detection step only; long documents stay on the local model.
 - **De-detection** — swap tokens back to original values in replies, locally, after the model responds.
-- **Document text processing** — read and anonymize text files client-side.
-- **Local OCR** — extract text from images and scanned PDFs with Tesseract.js, then anonymize it. Only the OCR language model is downloaded; the document stays in the browser.
-- **Face blur** — detect faces in a CV or document image, then pixelate, blur or cover them before sharing. The face model runs in the browser; the image never leaves your machine.
-- **Local-first** — detection and redaction run on this machine. Your API key stays in local storage.
+- **Document anonymization** — analyze PDFs and images in the browser, review/toggle entities, add manual redaction boxes, then export an anonymized PNG or image-only PDF with metadata stripped. History is local (IndexedDB), supports previews/download/delete/retention, and keeps original files/values only when you opt in to "Keep originals in history". See [docs/SPIKE_TEXT_PDF.md](docs/SPIKE_TEXT_PDF.md) for why exported PDFs are rasterized in v1.
+- **Local OCR** — extract text and word boxes from images and scanned PDFs with Tesseract.js, then anonymize it. OCR runs only when needed (no usable embedded PDF text); English, French and Arabic are supported. Only OCR model assets are downloaded; the document stays in the browser.
+- **Face blur / visual redaction** — detect faces in an image with MediaPipe in the browser and cover them in the exported document; add manual boxes for anything missed. Images are re-encoded from a fresh canvas so source EXIF metadata is dropped.
+- **Local-first** — detection, OCR, face detection, redaction and history run on this machine. API keys and settings stay in local browser storage. Provider chat messages and optional Groq detection are sent only after you configure that key; when hosted, those calls are relayed through the app's server function.
+- **Synthetic leak suite** — `web/src/lib/privacy.test.ts` exercises masking, provider payloads, OCR word-box mapping, renderer drawing, PDF assembly, history sanitization, ledger bounds and model-cache keys with sentinel data; `tests/test_privacy.py` covers the Python service and fixture surfaces.
 
 ## Install
 
@@ -46,16 +47,19 @@ npm install
 npm run dev                         # http://localhost:3000
 ```
 
-### Tests
+### Privacy data flow
 
-```bash
-# Engine + service (9 tests, no model download: the service uses a fake detector)
-uv run pytest tests/test_service.py
+| Path | Leaves the machine? | Notes |
+| --- | --- | --- |
+| Paste text, PDF/image analysis, OCR, face detection, manual boxes, PNG/PDF export, local regex/checksum detection | No | Runs in the browser; first use downloads OCR/MediaPipe assets from public CDNs (no document data). |
+| Fine-tuned Python detector service (`127.0.0.1:8123`) | No | Loopback only; app falls back to built-in rules if it is not running. |
+| Chat through your provider key | Yes | Masked messages/attachments go through the app's server-function relay to your configured provider. Run the app locally for strict local-only operation. |
+| Optional Groq detector | Yes, only if enabled | Source text (≤24k chars per pass) and your Groq key go through the relay to Groq. Off by default. |
+| Document history | Local only | IndexedDB; original file/value/text retained only when "Keep originals in history" is enabled. Retention options: keep until deleted or 7/30/90 days. |
+| Token ledger (`localStorage["kryptos-vault"]`) | Local only | Capped at 200 unique entries, deduplicated; stores token mapping and chat/activity state. |
+| OCR model cache (`Cache Storage["nemo-ocr-models-v1"]`) | Local only | Model/dictionary assets keyed by model URL only, never document content. |
 
-# Web app
-cd web
-npm run typecheck && npm run lint && npm run build
-```
+Read the full threat model, retention table and limitations in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). Synthetic sentinel fixtures live in `tests/fixtures/sentinel/` and are covered by `web/src/lib/privacy.test.ts` and `tests/test_privacy.py`.
 
 ## Docker
 
@@ -77,11 +81,30 @@ The app is available at `http://localhost:3000`.
 ## Tests
 
 ```bash
-# Python engine
+# Python engine, service and privacy suite
 uv sync --dev
 uv run pytest
+uv run ruff check src tests
 
-# Web app
+# Privacy sentinel tests only
+uv run pytest tests/test_privacy.py tests/test_service.py
+
+# Web app: typecheck, lint, unit + sentinel tests, production build
 cd web
-npm run typecheck && npm run lint && npm run build
+npm run typecheck && npm run lint && npm run test && npm run build
+
+# Privacy sentinel suite only (Node 24 built-in runner)
+node --test src/lib/privacy.test.ts
 ```
+
+The OCR browser benchmark driver is `training/ocr_browser_bench.{py,mjs}`; its
+recorded preset results are in `training/ocr_browser_bench.json`.
+
+CI runs the same web, privacy and Python checks in
+`.github/workflows/ci.yml`.
+
+## License note
+
+`training/spike_text_pdf.py` is a spike-only prototype using PyMuPDF (AGPL-3.0
+or commercial) as a Python `dev` extra only; it is not imported by the web app
+or shipped service. See [docs/SPIKE_TEXT_PDF.md](docs/SPIKE_TEXT_PDF.md).

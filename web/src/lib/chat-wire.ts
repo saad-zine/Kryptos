@@ -6,7 +6,7 @@ const WIRE_BUDGET: Record<string, number> = { groq: 16000 };
 const DEFAULT_WIRE_BUDGET = 60000;
 
 function wire(message: ChatMessage, limit: number, withFiles: boolean) {
-  const text = message.masked || message.content;
+  const text = message.masked ?? message.content;
   if (message.role !== "user" || !message.attachments?.length) {
     return text.slice(0, limit);
   }
@@ -15,7 +15,7 @@ function wire(message: ChatMessage, limit: number, withFiles: boolean) {
     return [text, names].filter(Boolean).join("\n\n").slice(0, limit);
   }
   const files = message.attachments
-    .map((file) => `--- ${file.name} ---\n${(file.masked || file.content).slice(0, limit)}`)
+    .map((file) => `--- ${file.name} ---\n${(file.masked ?? file.content).slice(0, limit)}`)
     .join("\n\n");
   return [text, files].filter(Boolean).join("\n\n").slice(0, limit);
 }

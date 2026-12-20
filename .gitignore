@@ -32,8 +32,9 @@ data/
 .omo/
 *.traineddata
 
-# Generated documents, fixtures and browser-automation output
+# Generated documents and browser-automation output
 *.pdf
+!tests/fixtures/**/*.pdf
 .playwright-mcp/
 test-results/
 playwright-report/

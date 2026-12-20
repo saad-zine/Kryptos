@@ -46,7 +46,7 @@ async function getDetector() {
   return detectorPromise;
 }
 
-export async function loadImageFile(file: File) {
+export async function loadImageFile(file: Blob) {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();

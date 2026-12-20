@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CornerDownLeft, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GroqPanel } from "@/components/anonymize/groq-panel";
+import { ImageReview } from "@/components/anonymize/image-review";
 import { MarkUpload } from "@/components/marks";
 import { downloadBlob } from "@/lib/blur";
 import {
@@ -23,12 +24,20 @@ import { ACCEPT, extractText, formatSize, readable } from "@/lib/files";
 import { saveAnonymizedPass } from "@/lib/document-history";
 import { anonymizeAnalyzedDocument } from "@/lib/document-detect";
 import {
+  sanitizeHistoryEntities,
+  sanitizeHistoryPages,
+} from "@/lib/history-sanitize";
+import {
   analyzeDocument,
   makeRecordForAnalyzed,
   sourceKindFor,
   type AnalyzedDocument,
 } from "@/lib/pdf-pipeline";
-import { newDocumentId, type DocumentEntity } from "@/lib/document-model";
+import { newDocumentId, type DocumentEntity, type Rect } from "@/lib/document-model";
+import {
+  addManualRegion,
+  removeManualRegion,
+} from "@/lib/document-image";
 import { renderDocumentOutput } from "@/lib/document-render";
 import { saveDocument } from "@/lib/document-store";
 import { isOcrFile, ocrStageLabel } from "@/lib/ocr";
@@ -355,12 +364,51 @@ function Anonymize() {
   );
   const totalMs = activeRun?.ner?.ms ?? 0;
   const settingsChanged = Boolean(activeRun?.ner && activeRun.threshold !== threshold);
+  const isImageDocument = Boolean(
+    documentRun && documentRun.analysis.sourceKind === "image" && file,
+  );
+  const selectedEntities = useMemo(
+    () => (documentRun ? selectedEntitiesFor(documentRun, disabled) : []),
+    [documentRun, disabled],
+  );
 
   function toggleHit(token: string) {
     if (analyzing || rendering) return;
     setDisabled((current) =>
       current.includes(token) ? current.filter((item) => item !== token) : [...current, token],
     );
+    setCopied(false);
+    setLogged(false);
+    setHistoryNote("");
+  }
+
+  function addManualBox(rect: Rect) {
+    if (analyzing || rendering) return;
+    setRun((current) => {
+      if (!current?.document || current.document.analysis.sourceKind !== "image") return current;
+      const analysis = current.document.analysis;
+      const { pages } = addManualRegion(analysis.pages, 0, rect);
+      return {
+        ...current,
+        document: { ...current.document, analysis: { ...analysis, pages } },
+      };
+    });
+    setCopied(false);
+    setLogged(false);
+    setHistoryNote("");
+  }
+
+  function removeManualBox(regionId: string) {
+    if (analyzing || rendering) return;
+    setRun((current) => {
+      if (!current?.document || current.document.analysis.sourceKind !== "image") return current;
+      const analysis = current.document.analysis;
+      const pages = removeManualRegion(analysis.pages, 0, regionId);
+      return {
+        ...current,
+        document: { ...current.document, analysis: { ...analysis, pages } },
+      };
+    });
     setCopied(false);
     setLogged(false);
     setHistoryNote("");
@@ -460,10 +508,10 @@ function Anonymize() {
       const keepOriginal = useVault.getState().keepDocumentOriginals;
       if (documentRun) {
         if (!file) throw new Error("The original file is no longer available.");
-        const entities = selectedEntitiesFor(documentRun, disabled).map((entity) => ({
-          ...entity,
-          value: keepOriginal ? entity.value : "",
-        }));
+        const entities = sanitizeHistoryEntities(
+          selectedEntitiesFor(documentRun, disabled),
+          keepOriginal,
+        );
         const recordData = makeRecordForAnalyzed({
           id: documentRun.recordId,
           name: title,
@@ -472,14 +520,7 @@ function Anonymize() {
           analysis: documentRun.analysis,
           keepOriginal,
         });
-        const pages = keepOriginal
-          ? documentRun.analysis.pages
-          : documentRun.analysis.pages.map((page) => ({
-              ...page,
-              // Keep geometry/boxes, but don't retain original page text when
-              // the user did not opt in to keeping originals.
-              text: page.text.map((span) => ({ ...span, text: "" })),
-            }));
+        const pages = sanitizeHistoryPages(documentRun.analysis.pages, keepOriginal);
         setDocumentProgress("Rendering anonymized document…");
         const rendered = await renderDocumentOutput(
           file,
@@ -1002,37 +1043,55 @@ function Anonymize() {
           )}
 
           <div className="flex min-h-0 flex-1 flex-col">
-            <pre className="min-h-64 flex-1 overflow-auto px-6 pb-6 font-sans text-sm leading-relaxed whitespace-pre-wrap text-fg">
-              {activeRun ? (
-                <Preview text={reviewedText} hits={activeHits} showOriginals={showOriginals} />
-              ) : (
-                <span className="text-faint">
-                  {source.trim()
-                    ? "Press Enter or click Anonymize to detect names, IDs, and money."
-                    : file
-                      ? "Press Enter or click Anonymize to analyze this file."
-                      : "The anonymized copy appears here."}
-                </span>
-              )}
-            </pre>
-            {activeRun && localHits.length > 0 && (
-              <div className="px-6 pb-4">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={showOriginals}
-                  onClick={() => setShowOriginals((v) => !v)}
-                  className="inline-flex items-center gap-2 rounded-full border border-line/70 px-3 py-1 text-[12px] text-muted transition-colors hover:border-muted hover:text-fg"
-                >
-                  <span
-                    className={`inline-block size-2 rounded-full ${showOriginals ? "bg-lime" : "bg-faint"}`}
-                  />
-                  {showOriginals ? "Showing originals" : "Show originals"}
-                </button>
-                <span className="ml-2 text-[11px] text-faint">
-                  green spans are the values the token replaced
-                </span>
-              </div>
+            {isImageDocument && documentRun && file && documentRun.analysis.pages[0] ? (
+              <ImageReview
+                file={file}
+                page={documentRun.analysis.pages[0]}
+                entities={selectedEntities}
+                disabled={disabled}
+                busy={analyzing || rendering || saving}
+                onAddManual={addManualBox}
+                onRemoveManual={removeManualBox}
+              />
+            ) : (
+              <>
+                <pre className="min-h-64 flex-1 overflow-auto px-6 pb-6 font-sans text-sm leading-relaxed whitespace-pre-wrap text-fg">
+                  {activeRun ? (
+                    <Preview
+                      text={reviewedText}
+                      hits={activeHits}
+                      showOriginals={showOriginals}
+                    />
+                  ) : (
+                    <span className="text-faint">
+                      {source.trim()
+                        ? "Press Enter or click Anonymize to detect names, IDs, and money."
+                        : file
+                          ? "Press Enter or click Anonymize to analyze this file."
+                          : "The anonymized copy appears here."}
+                    </span>
+                  )}
+                </pre>
+                {activeRun && localHits.length > 0 && (
+                  <div className="px-6 pb-4">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={showOriginals}
+                      onClick={() => setShowOriginals((v) => !v)}
+                      className="inline-flex items-center gap-2 rounded-full border border-line/70 px-3 py-1 text-[12px] text-muted transition-colors hover:border-muted hover:text-fg"
+                    >
+                      <span
+                        className={`inline-block size-2 rounded-full ${showOriginals ? "bg-lime" : "bg-faint"}`}
+                      />
+                      {showOriginals ? "Showing originals" : "Show originals"}
+                    </button>
+                    <span className="ml-2 text-[11px] text-faint">
+                      green spans are the values the token replaced
+                    </span>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </section>

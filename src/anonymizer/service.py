@@ -24,8 +24,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from anonymizer.detectors.regex_detector import money_detector
@@ -50,6 +52,7 @@ TOKEN_KIND = {
     "STREET": "ADDRESS",
     "BUILDINGNUMBER": "ADDRESS",
     "ZIPCODE": "ADDRESS",
+    "ZIP": "ADDRESS",
     "COUNTY": "ADDRESS",
     "STATE": "ADDRESS",
     "SECONDARYADDRESS": "ADDRESS",
@@ -59,7 +62,14 @@ TOKEN_KIND = {
     "PHONE": "PHONE",
     "IBAN": "IBAN",
     "BANKACCOUNT": "BANK",
+    "RIB": "BANK",
     "SSN": "ID",
+    "NIR": "SSN",
+    "ICE": "ID",
+    "CIN": "ID",
+    "SIREN": "ID",
+    "SIRET": "ID",
+    "ADDRESS": "ADDRESS",
     "MASKEDNUMBER": "ID",
     "AMOUNT": "MONEY",
     "CURRENCY": "MONEY",
@@ -323,6 +333,16 @@ def create_app(detector: Detector | None = None, device: str = "unknown") -> Fas
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["content-type"],
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Pydantic includes the rejected input by default; strip it so error
+        # responses never echo document text back to logs or telemetry.
+        errors = [
+            {key: value for key, value in error.items() if key not in {"input", "ctx", "url"}}
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": errors})
 
     state: dict[str, object] = {"detector": detector}
 

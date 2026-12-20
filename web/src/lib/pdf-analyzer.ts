@@ -7,6 +7,7 @@
 
 import type { ImageRegion, PageKind, Rect, TextSpan } from "@/lib/document-model";
 import { clampRect } from "@/lib/document-model";
+import { evaluateEmbeddedText } from "@/lib/ocr/pdf-text-quality";
 
 type PdfTextItem = {
   str?: string;
@@ -223,18 +224,6 @@ function matrixRect(matrix: number[], viewport: PdfViewport): Rect | null {
   });
 }
 
-function joinedText(items: PdfTextItem[]) {
-  let out = "";
-  for (const item of items) {
-    const str = item.str ?? "";
-    if (!str) continue;
-    out += str;
-    if (item.hasEOL) out += "\n";
-    else if (str.trim() && !str.endsWith(" ")) out += " ";
-  }
-  return out.replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
-}
-
 export async function analyzePdf(
   file: File | Blob,
   options: PdfAnalysisOptions = {},
@@ -258,14 +247,21 @@ export async function analyzePdf(
       const rotation = mapRotation(page.rotate);
       const textContent = await page.getTextContent();
       const items = textContent.items.filter(isTextItem);
+      // Judge the embedded layer on character/word quality, not just length:
+      // a broken font mapping can produce plenty of replacement glyphs or
+      // private-use codes. Unusable layers are discarded so the OCR path reads
+      // the rendered page instead of masking real words with garbage boxes.
+      const embedded = evaluateEmbeddedText(items);
       const text: TextSpan[] = [];
-      for (const item of items) {
-        const rect = itemRect(item, viewport);
-        const value = (item.str ?? "").trim();
-        if (!rect || !value) continue;
-        text.push({ text: value, rect, source: "embedded" });
+      if (embedded.quality.usable) {
+        for (const item of items) {
+          const rect = itemRect(item, viewport);
+          const value = (item.str ?? "").trim();
+          if (!rect || !value) continue;
+          text.push({ text: value, rect, source: "embedded" });
+        }
       }
-      const plainText = joinedText(items);
+      const plainText = embedded.quality.usable ? embedded.text : "";
       const textChars = plainText.replace(/\s+/g, "").length;
 
       let images: ImageRegion[] = [];
@@ -276,7 +272,7 @@ export async function analyzePdf(
         images = [];
       }
 
-      const hasText = textChars >= minChars;
+      const hasText = embedded.quality.usable && textChars >= minChars;
       const hasImages = images.length > 0;
       let kind: PageKind;
       if (hasText && hasImages) kind = "mixed";

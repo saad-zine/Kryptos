@@ -11,6 +11,7 @@ license = {file = "LICENSE"}
 authors = [{name = "Seddzz"}]
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi",
     "transformers>=5.19",
     "torch",
     "faker",
@@ -19,9 +20,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "ruff",
-    "pytest",
+    "httpx",
+    "pillow",
+    "pypdf",
     "pymupdf",
+    "pytest",
+    "ruff",
 ]
 # Local OCR engine: PaddleOCR PP-OCRv6/v5 models through ONNX Runtime.
 ocr = [

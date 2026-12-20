@@ -1,0 +1,180 @@
+{
+  "spike": "text-preserving PDF (#100)",
+  "engine": "PyMuPDF 2.1 (spike only; AGPL-3.0 or commercial)",
+  "page": {
+    "width_pt": 595,
+    "height_pt": 842,
+    "raster_scale": 2,
+    "jpeg_quality": 80
+  },
+  "variants": {
+    "source_leaky": {
+      "file": "source_leaky.pdf",
+      "size_bytes": 5518,
+      "pages": 1,
+      "extracted_chars": 433,
+      "selectable_non_pii": 3,
+      "selectable_non_pii_expected": 3,
+      "pypdf_non_pii": 3,
+      "sentinel_extractable": true,
+      "leaks": {
+        "raw_bytes": [
+          "name",
+          "email",
+          "phone",
+          "iban",
+          "card",
+          "ice"
+        ],
+        "pymupdf_text": [
+          "name",
+          "email",
+          "phone",
+          "iban",
+          "card",
+          "money"
+        ],
+        "pypdf_text": [
+          "name",
+          "email",
+          "phone",
+          "iban",
+          "card",
+          "money"
+        ],
+        "search_hits": 8,
+        "annotations": [
+          "email",
+          "phone"
+        ],
+        "attachments": [
+          "name",
+          "email",
+          "phone",
+          "iban",
+          "card",
+          "ice",
+          "ssn",
+          "money",
+          "address",
+          "date"
+        ],
+        "metadata": [
+          "name",
+          "email",
+          "phone",
+          "iban",
+          "card",
+          "ice"
+        ]
+      },
+      "annotations": 1,
+      "attachments": [
+        "sentinel-attachment.txt"
+      ],
+      "metadata": {
+        "format": "PDF 1.7",
+        "title": "Title Zorblax Quinvale",
+        "author": "Zorblax Quinvale",
+        "subject": "Subject zorblax.quinvale@sentinel-leak.example",
+        "keywords": "4242 4242 4242 4242, XX68 SENT INEL 0000 0000 01",
+        "creator": "Creator 06 55 44 33 22",
+        "producer": "Producer 001234567890123"
+      },
+      "save_ms": 2.9,
+      "build_ms": null
+    },
+    "raster_image_only": {
+      "file": "raster_image_only.pdf",
+      "size_bytes": 59962,
+      "pages": 1,
+      "extracted_chars": 0,
+      "selectable_non_pii": 0,
+      "selectable_non_pii_expected": 3,
+      "pypdf_non_pii": 0,
+      "sentinel_extractable": false,
+      "leaks": {
+        "raw_bytes": [],
+        "pymupdf_text": [],
+        "pypdf_text": [],
+        "search_hits": 0,
+        "annotations": [],
+        "attachments": [],
+        "metadata": []
+      },
+      "annotations": 0,
+      "attachments": [],
+      "metadata": {
+        "format": "PDF 1.7",
+        "creator": "Kryptos spike",
+        "producer": "Kryptos spike"
+      },
+      "build_ms": 78.53,
+      "save_ms": 39.05
+    },
+    "hybrid_raster_plus_invisible_text": {
+      "file": "hybrid_raster_plus_invisible_text.pdf",
+      "size_bytes": 61798,
+      "pages": 1,
+      "extracted_chars": 153,
+      "selectable_non_pii": 3,
+      "selectable_non_pii_expected": 3,
+      "pypdf_non_pii": 3,
+      "sentinel_extractable": false,
+      "leaks": {
+        "raw_bytes": [],
+        "pymupdf_text": [],
+        "pypdf_text": [],
+        "search_hits": 0,
+        "annotations": [],
+        "attachments": [],
+        "metadata": []
+      },
+      "annotations": 0,
+      "attachments": [],
+      "metadata": {
+        "format": "PDF 1.7",
+        "creator": "Kryptos spike",
+        "producer": "Kryptos spike"
+      },
+      "build_ms": 83.25,
+      "save_ms": 1.25
+    },
+    "native_text_rebuild": {
+      "file": "native_text_rebuild.pdf",
+      "size_bytes": 4444,
+      "pages": 1,
+      "extracted_chars": 218,
+      "selectable_non_pii": 3,
+      "selectable_non_pii_expected": 3,
+      "pypdf_non_pii": 3,
+      "sentinel_extractable": false,
+      "leaks": {
+        "raw_bytes": [],
+        "pymupdf_text": [],
+        "pypdf_text": [],
+        "search_hits": 0,
+        "annotations": [],
+        "attachments": [],
+        "metadata": []
+      },
+      "annotations": 0,
+      "attachments": [],
+      "metadata": {
+        "format": "PDF 1.7",
+        "creator": "Kryptos spike",
+        "producer": "Kryptos spike"
+      },
+      "build_ms": 11.63,
+      "save_ms": 1.05
+    }
+  },
+  "verdict": {
+    "raster_non_pii_selectable": false,
+    "hybrid_non_pii_selectable": true,
+    "native_non_pii_selectable": true,
+    "hybrid_sentinel_extractable": false,
+    "native_sentinel_extractable": false,
+    "raster_sentinel_extractable": false
+  }
+}

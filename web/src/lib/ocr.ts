@@ -2,6 +2,7 @@
 // Only the OCR language model is downloaded; the document never leaves the browser.
 
 import type { Worker } from "tesseract.js";
+import { evaluateEmbeddedText, type EmbeddedTextItem } from "@/lib/ocr/pdf-text-quality";
 
 const OCR_IMAGE_EXTENSIONS = [
   "png",
@@ -124,7 +125,7 @@ type PdfDocument = {
   numPages: number;
   getPage: (page: number) => Promise<{
     getViewport: (options: { scale: number }) => { width: number; height: number };
-    getTextContent: () => Promise<{ items: ({ str?: string } | undefined)[] }>;
+    getTextContent: () => Promise<{ items: (EmbeddedTextItem | undefined)[] }>;
     render: (params: {
       canvas: HTMLCanvasElement;
       viewport: { width: number; height: number };
@@ -148,15 +149,6 @@ async function loadPdf(file: File): Promise<PdfHandle> {
   return { document, destroy: () => task.destroy() };
 }
 
-function pageText(items: { str?: string }[]) {
-  return items
-    .map((item) => (item.str ? `${item.str} ` : ""))
-    .join("")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
 async function pdfText(
   file: File,
   getTesseract: () => Promise<Worker>,
@@ -175,9 +167,15 @@ async function pdfText(
       onProgress?.({ stage: "extracting", ...at((index - 1) / pdf.numPages) });
       const page = await pdf.getPage(index);
 
-      const embedded = pageText((await page.getTextContent()).items as { str?: string }[]);
-      if (embedded.length >= 24) {
-        pages.push(embedded);
+      // Judge the embedded layer on character/word quality, not just length:
+      // a corrupt font mapping can produce plenty of garbage characters.
+      const embedded = evaluateEmbeddedText(
+        ((await page.getTextContent()).items as (EmbeddedTextItem | undefined)[]).filter(
+          (item): item is EmbeddedTextItem => Boolean(item),
+        ),
+      );
+      if (embedded.quality.usable) {
+        pages.push(embedded.text);
         onProgress?.({ stage: "extracting", ...at(index / pdf.numPages) });
         continue;
       }

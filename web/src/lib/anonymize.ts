@@ -119,12 +119,193 @@ const MONEY_RE = new RegExp(
   "gi",
 );
 
-const RULES: { kind: EntityKind; re: RegExp }[] = [
+function onlyDigits(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+function mod97(value: string): number {
+  let remainder = 0;
+  for (const digit of value) remainder = (remainder * 10 + Number(digit)) % 97;
+  return remainder;
+}
+
+/** IBAN mod-97 validation after removing display spaces and upper-casing. */
+export function validateIban(value: string): boolean {
+  const clean = value.replace(/[\s-]/g, "").toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(clean)) return false;
+  const rearranged = clean.slice(4) + clean.slice(0, 4);
+  let remainder = 0;
+  for (const char of rearranged) {
+    const digits =
+      char >= "A" && char <= "Z" ? String(char.charCodeAt(0) - 55) : char;
+    for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+  }
+  return remainder === 1;
+}
+
+/** Luhn (mod 10) validation, used for payment cards and French company IDs. */
+export function validateLuhn(value: string): boolean {
+  const digits = [...onlyDigits(value)].map(Number);
+  if (digits.length < 2) return false;
+  let total = 0;
+  for (let index = 0; index < digits.length; index += 1) {
+    let digit = digits[digits.length - 1 - index];
+    if (index % 2 === 1) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    total += digit;
+  }
+  return total % 10 === 0;
+}
+
+export function validateIce(value: string): boolean {
+  const digits = onlyDigits(value);
+  return digits.length === 15 && mod97(digits) === 0;
+}
+
+export function validateRib(value: string): boolean {
+  const digits = onlyDigits(value);
+  if (digits.length !== 24) return false;
+  const expected = 97 - ((mod97(digits.slice(0, 22)) * 100) % 97);
+  return expected === Number(digits.slice(22));
+}
+
+export function validateNir(value: string): boolean {
+  let clean = value.replace(/\s/g, "").toUpperCase();
+  if (clean.length !== 15 && clean.length !== 16) return false;
+  if (clean[0] !== "1" && clean[0] !== "2") return false;
+  const department = clean.slice(5, 7);
+  if (department === "2A") {
+    clean = `${clean.slice(0, 5)}19${clean.slice(7)}`;
+  } else if (department === "2B") {
+    clean = `${clean.slice(0, 5)}18${clean.slice(7)}`;
+  } else if (department === "97" && clean.length === 16) {
+    clean = `${clean.slice(0, 5)}97${clean.slice(8)}`;
+  }
+  const first13 = clean.slice(0, 13);
+  if (!/^\d{13}$/.test(first13)) return false;
+  const expected = 97 - (mod97(first13) % 97);
+  const given = Number(clean.slice(13, 15));
+  return Number.isFinite(given) && expected === given;
+}
+
+export function validateSiren(value: string): boolean {
+  const digits = onlyDigits(value);
+  return digits.length === 9 && validateLuhn(digits);
+}
+
+export function validateSiret(value: string): boolean {
+  const digits = onlyDigits(value);
+  return digits.length === 14 && validateLuhn(digits);
+}
+
+function isEmbeddedIdentifier(text: string, start: number, end: number): boolean {
+  const right = text.slice(end).replace(/^\s+/, "");
+  if (/^\d/.test(right)) return true;
+  const left = text.slice(0, start).replace(/\s+$/, "");
+  if (!left) return false;
+  const token = /\S+$/.exec(left)?.[0] ?? "";
+  if (/^\d+$/.test(token)) return true;
+  // A card/SIREN/ICE candidate inside an alphanumeric IBAN-like token.
+  return /^[A-Za-z]{2}\d{2,}$/.test(token);
+}
+
+type Rule = {
+  kind: EntityKind;
+  re: RegExp;
+  group?: number;
+  validate?: (value: string) => boolean;
+  embeddedGuard?: boolean;
+  /** Context rules only mask when a label prefixes the candidate. */
+  context?: boolean;
+};
+
+const IBAN_CANDIDATE =
+  "[A-Z]{2}\\d{2}(?:[ ]?[A-Z0-9]{4}){1,6}(?:[ ]?[A-Z0-9]{1,4})";
+const RIB_CANDIDATE = "\\d{3}(?:[\\s.-]?\\d{3})(?:[\\s.-]?\\d{4}){4}(?:[\\s.-]?\\d{2})";
+const NIR_CANDIDATE =
+  "[12](?:[ ]?\\d){2}(?:[ ]?\\d){2}(?:[ ]?(?:0[1-9]|[1-8]\\d|9[0-5]|2[AB]|97[1-6]))(?:[ ]?\\d){3}(?:[ ]?\\d){3}(?:[ ]?\\d){2}";
+
+const RULES: Rule[] = [
   { kind: "EMAIL", re: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi },
-  { kind: "IBAN", re: /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g },
+  // Labelled identifiers are conservative: mask the candidate even when its
+  // checksum is malformed, because the context says it is an identifier.
+  {
+    kind: "IBAN",
+    re: new RegExp(`\\bIBAN\\b[\\s:.\\-]{0,3}(${IBAN_CANDIDATE})\\b`, "gi"),
+    group: 1,
+    context: true,
+  },
+  {
+    kind: "ID",
+    re: /\bICE\b[\s:.-]{0,3}(\d{15})\b/gi,
+    group: 1,
+    context: true,
+  },
+  {
+    kind: "ID",
+    re: /\bC\.?\s?I\.?\s?N\.?\b[\s:.-]{0,3}([A-Z]{1,2}\d{5,7})\b/gi,
+    group: 1,
+    context: true,
+  },
+  {
+    kind: "BANK",
+    re: new RegExp(`\\bRIB\\b[\\s:.\\-]{0,3}(${RIB_CANDIDATE})\\b`, "gi"),
+    group: 1,
+    context: true,
+  },
+  // Unlabelled structured identifiers only count when their checksum checks
+  // out, keeping random account-like numbers, dates and counts in clear.
+  {
+    kind: "IBAN",
+    re: new RegExp(`\\b${IBAN_CANDIDATE}\\b`, "g"),
+    validate: validateIban,
+  },
+  // Moroccan IBANs are always treated as identifiers even when the printed
+  // checksum is invalid; the fixed MA + 24 character shape is distinctive.
+  { kind: "IBAN", re: /\bMA\d{2}(?:[ ]?[0-9A-Z]{4}){6}\b/gi },
   { kind: "MONEY", re: MONEY_RE },
   { kind: "SSN", re: /\b\d{3}-\d{2}-\d{4}\b/g },
-  { kind: "CARD", re: /\b(?:\d{4}[ -]?){3}\d{3,4}\b/g },
+  // Checksum-validated identifiers come before the generic card shape: a
+  // spaced SIRET, NIR or ICE is 14-15 digits and could otherwise pass Luhn
+  // and be labelled as a payment card.
+  {
+    kind: "ID",
+    re: /\b\d{3}[ .]?\d{3}[ .]?\d{3}[ .]?\d{3}[ .]?\d{2}\b|\b\d{3}[ .]?\d{3}[ .]?\d{3}[ .]?\d{5}\b/g,
+    validate: validateSiret,
+    embeddedGuard: true,
+  },
+  {
+    kind: "ID",
+    re: /\b\d{3}[ .]?\d{3}[ .]?\d{3}\b/g,
+    validate: validateSiren,
+    embeddedGuard: true,
+  },
+  {
+    kind: "SSN",
+    re: new RegExp(`\\b${NIR_CANDIDATE}\\b`, "gi"),
+    validate: validateNir,
+    embeddedGuard: true,
+  },
+  {
+    kind: "ID",
+    re: /\b\d{15}\b/g,
+    validate: validateIce,
+    embeddedGuard: true,
+  },
+  {
+    kind: "BANK",
+    re: new RegExp(`\\b${RIB_CANDIDATE}\\b`, "g"),
+    validate: validateRib,
+    embeddedGuard: true,
+  },
+  {
+    kind: "CARD",
+    re: /\b(?:\d[ -]?){12,18}\d\b/g,
+    validate: validateLuhn,
+    embeddedGuard: true,
+  },
   // Match phone shapes before loose dotted-shape rules; a dotted Moroccan
   // mobile such as 06.12.34.56.78 looks like an IPv4 address.
   { kind: "PHONE", re: /(?:\+\d{1,3}[\s.-])?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g },
@@ -144,7 +325,7 @@ const RULES: { kind: EntityKind; re: RegExp }[] = [
   },
 ];
 
-const NAME = /\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){1,2}\b/g;
+const NAME = /\b[A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z]{2,}){1,2}\b/g;
 
 const ORG_SUFFIX =
   /\b[A-Z][A-Za-z&]{1,}(?:\s+[A-Z][A-Za-z&]{1,}){0,3}\s+(?:Inc|LLC|Ltd|GmbH|Clinic|Hospital|Bank|University|Labs|Studio)\b/g;
@@ -222,14 +403,27 @@ function subtractSpan(text: string, span: Span, blockers: Span[]): Span[] {
   return pieces;
 }
 
-function collect(text: string, re: RegExp, kind: EntityKind, spans: Span[]) {
+function collect(text: string, rule: Rule, spans: Span[]) {
+  const { re, kind } = rule;
   re.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
-    const value = m[0];
-    if (!value.trim()) continue;
-    if (overlaps(spans, m.index, m.index + value.length)) continue;
-    spans.push({ start: m.index, end: m.index + value.length, value, kind, source: "regex" });
+    if (m[0].length === 0) {
+      re.lastIndex += 1;
+      continue;
+    }
+    const group = rule.group ?? 0;
+    const value = m[group];
+    if (!value || !value.trim()) continue;
+    // Context rules wrap the candidate after a label, so the last occurrence
+    // of the capture inside the match is the candidate itself.
+    const offset = group === 0 ? 0 : m[0].lastIndexOf(value);
+    const start = m.index + (offset < 0 ? 0 : offset);
+    const end = start + value.length;
+    if (rule.validate && !rule.validate(value)) continue;
+    if (rule.embeddedGuard && isEmbeddedIdentifier(text, start, end)) continue;
+    if (overlaps(spans, start, end)) continue;
+    spans.push({ start, end, value, kind, source: "regex" });
   }
 }
 
@@ -261,8 +455,8 @@ export function anonymize(
 
   // Deterministic patterns for identifiers that have a fixed shape.
   const regexSpans: Span[] = [];
-  for (const rule of RULES) collect(text, rule.re, rule.kind, regexSpans);
-  collect(text, ORG_SUFFIX, "ORG", regexSpans);
+  for (const rule of RULES) collect(text, rule, regexSpans);
+  collect(text, { kind: "ORG", re: ORG_SUFFIX }, regexSpans);
 
   NAME.lastIndex = 0;
   let m: RegExpExecArray | null;

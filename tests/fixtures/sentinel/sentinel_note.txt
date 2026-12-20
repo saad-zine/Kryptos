@@ -1,0 +1,11 @@
+Synthetic document - NOT REAL DATA. Sentinel values for leak regression tests.
+Client: Zorblax Quinvale
+Address: 12 Zorblax Sentinel Street
+Email: zorblax.quinvale@sentinel-leak.example
+Phone: 06 55 44 33 22
+Date of birth: 1988-07-14
+IBAN: XX68 SENT INEL 0000 0000 01
+Card: 4242 4242 4242 4242
+ICE: 001234567890123
+SSN: 123-45-6789
+Amount: 7 777,77 MAD

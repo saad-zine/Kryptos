@@ -9,8 +9,12 @@ import {
   type Rect,
   type TextSpan,
 } from "@/lib/document-model";
+import { detectImageFaceRegions } from "@/lib/document-image";
 import { analyzePdf, type AnalyzedPdf } from "@/lib/pdf-analyzer";
 import { ocrImageWords, ocrPdfPage } from "@/lib/ocr-geometry";
+import { buildPageTextMap, type PageTextMap } from "./page-text.ts";
+
+export { buildPageTextMap, textFromSpans, type PageTextMap, type PageTextSegment } from "./page-text.ts";
 
 export type AnalyzeDocumentOptions = {
   minEmbeddedChars?: number;
@@ -22,19 +26,6 @@ export type AnalyzeDocumentOptions = {
     pages?: number;
     progress?: number;
   }) => void;
-};
-
-export type PageTextSegment = {
-  start: number;
-  end: number;
-  rect: Rect;
-  source: TextSpan["source"];
-  confidence?: number;
-};
-
-export type PageTextMap = {
-  text: string;
-  segments: PageTextSegment[];
 };
 
 export type AnalyzedDocument = {
@@ -118,74 +109,16 @@ function dedupeOcr(embedded: TextSpan[], ocr: TextSpan[]): TextSpan[] {
   );
 }
 
-function groupLines(spans: TextSpan[]): TextSpan[][] {
-  const ordered = [...spans]
-    .filter((span) => span.text.trim())
-    .sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
-  const lines: { center: number; height: number; spans: TextSpan[] }[] = [];
-  for (const span of ordered) {
-    const height = Math.max(0.001, span.rect.height);
-    const center = span.rect.y + height / 2;
-    let best: (typeof lines)[number] | null = null;
-    let bestDistance = Infinity;
-    for (const line of lines) {
-      const distance = Math.abs(line.center - center);
-      const tolerance = Math.min(height, line.height) * 0.5 + 0.002;
-      if (distance <= tolerance && distance < bestDistance) {
-        best = line;
-        bestDistance = distance;
-      }
-    }
-    if (best) {
-      best.spans.push(span);
-      // Running average keeps the center stable as words on the line arrive.
-      best.center =
-        (best.center * (best.spans.length - 1) + center) / best.spans.length;
-    } else {
-      lines.push({ center, height, spans: [span] });
-    }
-  }
-  lines.sort((a, b) => a.center - b.center);
-  return lines.map((line) => line.spans.sort((a, b) => a.rect.x - b.rect.x));
-}
-
-export function buildPageTextMap(spans: TextSpan[]): PageTextMap {
-  // Group into lines by vertical overlap, then read left to right. Each
-  // segment records its character range so a hit offset can be traced back to
-  // the original word box.
-  const lines = groupLines(spans);
-  const segments: PageTextSegment[] = [];
-  let text = "";
-  lines.forEach((line, lineIndex) => {
-    if (lineIndex > 0) text += "\n";
-    line.forEach((span, spanIndex) => {
-      const value = span.text.trim();
-      if (!value) return;
-      if (spanIndex > 0) text += " ";
-      const start = text.length;
-      text += value;
-      segments.push({
-        start,
-        end: text.length,
-        rect: span.rect,
-        source: span.source,
-        confidence: span.confidence,
-      });
-    });
-  });
-  return { text, segments };
-}
-
-export function textFromSpans(spans: TextSpan[]): string {
-  return buildPageTextMap(spans).text;
-}
-
 export async function analyzeImageFile(
   file: File | Blob,
   options: AnalyzeDocumentOptions = {},
 ): Promise<AnalyzedDocument> {
+  // Face detection runs alongside OCR and is best-effort. Text boxes and face
+  // boxes are both stored as normalized page regions for the renderer.
+  const facesPromise = detectImageFaceRegions(file);
   const result = await ocrImageWords(file, {
     lang: options.lang,
+    signal: options.signal,
     onProgress: (progress) => {
       options.onProgress?.({
         stage: progress.stage === "recognizing" ? "recognizing" : "rendering",
@@ -193,6 +126,7 @@ export async function analyzeImageFile(
       });
     },
   });
+  const faces = await facesPromise;
   const text: TextSpan[] = result.words
     .filter((word) => word.text.trim())
     .map((word) => ({
@@ -207,7 +141,7 @@ export async function analyzeImageFile(
     height: Math.max(1, result.height),
     kind: text.length > 0 ? "scanned" : "image",
     text,
-    images: [],
+    images: faces,
   };
   const map = buildPageTextMap(text);
   const plain = map.text;
@@ -278,6 +212,7 @@ export async function analyzePdfFiles(
         });
         const ocr = await ocrPdfPage(canvas, {
           lang: options.lang,
+          signal: options.signal,
           onProgress: (progress) =>
             options.onProgress?.({
               stage: "recognizing",

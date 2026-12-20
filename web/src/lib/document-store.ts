@@ -4,6 +4,7 @@
 // document metadata, page geometry, entities and blobs live in IndexedDB.
 // Original file blobs are only written when the record opts in to keeping them.
 
+import { shouldStoreBlob } from "@/lib/history-sanitize";
 import {
   DOCUMENT_SCHEMA_VERSION,
   blobKey,
@@ -139,7 +140,7 @@ export async function saveDocument(input: SaveDocumentInput): Promise<DocumentRe
   for (const kind of ["thumbnail", "output", "original"] as const) {
     const blob = input.blobs?.[kind];
     if (!blob) continue;
-    if (kind === "original" && !record.keepOriginal) continue;
+    if (!shouldStoreBlob(kind, record.keepOriginal)) continue;
     storedBlobs.push({
       key: blobKey(record.id, kind),
       documentId: record.id,
@@ -255,10 +256,19 @@ export async function getDocumentBundle(id: string): Promise<DocumentBundle | nu
 export async function deleteDocument(id: string): Promise<void> {
   if (!hasIndexedDb()) return;
   const db = await openDatabase();
-  const tx = db.transaction([STORES.documents], "readwrite");
+  const tx = db.transaction(
+    [STORES.documents, STORES.pages, STORES.entities, STORES.blobs],
+    "readwrite",
+  );
   tx.objectStore(STORES.documents).delete(id);
+  for (const storeName of [STORES.pages, STORES.entities, STORES.blobs] as const) {
+    const store = tx.objectStore(storeName);
+    const keysReq = store.index("documentId").getAllKeys(IDBKeyRange.only(id));
+    keysReq.onsuccess = () => {
+      for (const key of keysReq.result) store.delete(key);
+    };
+  }
   await transactionDone(tx);
-  await deleteChildren(db, id);
 }
 
 async function updateDocumentSummary(

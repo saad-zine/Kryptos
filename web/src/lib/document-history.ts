@@ -3,6 +3,7 @@
 // storage contract usable and testable in the meantime.
 
 import type { Hit } from "@/lib/anonymize";
+import { sanitizeHistoryEntities, sanitizeHistoryPages } from "@/lib/history-sanitize";
 import {
   buildDocumentEntities,
   documentSourceKind,
@@ -41,31 +42,30 @@ export async function saveAnonymizedPass(
   const id = input.id ?? newDocumentId();
   const now = Date.now();
   const sourceKind = input.sourceKind ?? documentSourceKind(input.file ?? null);
-  const entities = buildDocumentEntities(input.hits, input.source, input.disabled).map(
-    (entity) => ({
-      ...entity,
-      value: input.keepOriginal ? entity.value : "",
-    }),
+  const entities = sanitizeHistoryEntities(
+    buildDocumentEntities(input.hits, input.source, input.disabled),
+    input.keepOriginal,
   );
-  const pages: DocumentPage[] = [
-    {
-      index: 0,
-      width: 1,
-      height: 1,
-      kind: "digital",
-      // Only retain original page text when the user opted in to keeping originals.
-      text: input.keepOriginal
-        ? [
-            {
-              text: input.source,
-              rect: { x: 0, y: 0, width: 1, height: 1 },
-              source: "embedded",
-            },
-          ]
-        : [],
-      images: [],
-    },
-  ];
+  const pages: DocumentPage[] = sanitizeHistoryPages(
+    [
+      {
+        index: 0,
+        width: 1,
+        height: 1,
+        kind: "digital",
+        // Only retain original page text when the user opted in to keeping originals.
+        text: [
+          {
+            text: input.source,
+            rect: { x: 0, y: 0, width: 1, height: 1 },
+            source: "embedded",
+          },
+        ],
+        images: [],
+      },
+    ],
+    input.keepOriginal,
+  );
   const blobs: Partial<Record<DocumentBlobKind, Blob>> = {
     output: new Blob([input.anonymized], { type: "text/plain;charset=utf-8" }),
   };

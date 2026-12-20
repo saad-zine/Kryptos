@@ -103,9 +103,9 @@ export function GroqPanel({
 
           <p className="text-[11px] leading-relaxed text-faint">
             Groq finds the sensitive spans, then Kryptos replaces them locally with tokens. The
-            source text is sent to Groq for this detection step; the anonymized copy is what leaves
-            for your chat model. The key is stored in this browser. Documents over 24k characters
-            stay on the local model.
+            source text is sent to Groq through the app's relay for this detection step; the
+            anonymized copy is what leaves for your chat model. The key is stored in this browser.
+            Documents over 24k characters stay on the local model.
           </p>
         </div>
       )}

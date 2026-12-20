@@ -55,12 +55,12 @@ export function ChatThread({
           return (
             <ConversationBubble key={m.id} id={m.id} align="end" variant="default" sentAt={time(m.at)}>
               <ConversationContent render={<motion.div {...enter(!isFresh(m.id))} />}>
-                {(m.content || m.masked) && (
+                {(m.content || m.masked !== undefined) && (
                   <CollapsibleText>
                     <p className="whitespace-pre-wrap">
                       {reveal
                         ? renderInlineMarkdown(m.content)
-                        : m.masked
+                        : m.masked !== undefined
                           ? <TokenText text={m.masked} hits={m.hits ?? []} />
                           : renderInlineMarkdown(m.content)}
                     </p>
@@ -89,7 +89,7 @@ export function ChatThread({
                 <div className="mt-1.5 flex items-center justify-end gap-1">
                   <button
                     type="button"
-                    onClick={() => copy(m.id, reveal ? m.content : m.masked || m.content)}
+                    onClick={() => copy(m.id, reveal ? m.content : (m.masked ?? m.content))}
                     className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100"
                     title={copiedId === m.id ? "Copied!" : "Copy message"}
                     aria-label={copiedId === m.id ? "Copied" : "Copy message"}
@@ -118,7 +118,7 @@ export function ChatThread({
 
         // Assistant reply: green marks show where a protected value (or its
         // token) sits in the answer, so the substitution is visible, not hidden.
-        const shown = reveal ? m.content : m.masked || m.content;
+        const shown = reveal ? m.content : (m.masked ?? m.content);
         const marks = m.hits ? highlightTerms(shown, m.hits, reveal ? "values" : "tokens") : [];
         return (
           <ConversationBubble key={m.id} id={m.id} align="start" variant="ghost" sentAt={time(m.at)}>
@@ -135,7 +135,7 @@ export function ChatThread({
                 )}
                 <button
                   type="button"
-                  onClick={() => copy(m.id, reveal ? m.masked || m.content : m.content)}
+                  onClick={() => copy(m.id, reveal ? (m.masked ?? m.content) : m.content)}
                   className="text-xs text-faint hover:text-fg self-start"
                   title={copiedId === m.id ? "Copied!" : "Copy message"}
                 >

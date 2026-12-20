@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic OCR fixtures with fictional identities; no real PII. Regenerate with tests/fixtures/ocr/generate_fixtures.py.",
+  "fixtures": [
+    {
+      "id": "en_invoice",
+      "file": "en_invoice.png",
+      "kind": "clean-digital",
+      "languages": [
+        "en"
+      ],
+      "pages": [
+        {
+          "language": "en",
+          "transcript": "Invoice number: INV-2026-0042\nCustomer: Alice Martin\nEmail: alice.martin@example.test\nDate: 14 February 2026\nTotal: 128.50 EUR",
+          "fields": [
+            "INV-2026-0042",
+            "Alice Martin",
+            "alice.martin@example.test",
+            "128.50 EUR"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fr_lettre",
+      "file": "fr_lettre.png",
+      "kind": "clean-digital",
+      "languages": [
+        "fr"
+      ],
+      "pages": [
+        {
+          "language": "fr",
+          "transcript": "Lettre de relance\nMadame Célia Naudin\n12 rue de l'Église\n75005 Paris\nMerci de régler avant le 31 janvier 2027.",
+          "fields": [
+            "Célia Naudin",
+            "12 rue de l'Église",
+            "75005 Paris",
+            "31 janvier 2027"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ar_identity",
+      "file": "ar_identity.png",
+      "kind": "clean-digital-rtl",
+      "languages": [
+        "ar"
+      ],
+      "pages": [
+        {
+          "language": "ar",
+          "transcript": "المملكة المغربية\nالبطاقة الوطنية للتعريف\nالاسم: أحمد بن علي\nرقم البطاقة: AB123456",
+          "fields": [
+            "المملكة المغربية",
+            "أحمد بن علي",
+            "AB123456"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mixed_fr_ar",
+      "file": "mixed_fr_ar.png",
+      "kind": "mixed-script",
+      "languages": [
+        "fr",
+        "ar"
+      ],
+      "pages": [
+        {
+          "language": "mixed",
+          "transcript": "Fiche client\nDossier: أحمد Benali\nالعنوان: شارع محمد الخامس\nTéléphone: 06 12 34 56 78\nVille: Casablanca",
+          "fields": [
+            "أحمد Benali",
+            "شارع محمد الخامس",
+            "06 12 34 56 78"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rotated_fr",
+      "file": "rotated_fr.png",
+      "kind": "rotated-4deg",
+      "languages": [
+        "fr"
+      ],
+      "pages": [
+        {
+          "language": "fr",
+          "transcript": "Contrat\nContrat de location\nBailleur: Nabil Tazi\nLocataire: Leila Mansouri\nVille: Casablanca\nDate: 05 mars 2027",
+          "fields": [
+            "Nabil Tazi",
+            "Leila Mansouri",
+            "05 mars 2027"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "low_contrast_en",
+      "file": "low_contrast_en.png",
+      "kind": "low-contrast",
+      "languages": [
+        "en"
+      ],
+      "pages": [
+        {
+          "language": "en",
+          "transcript": "Payment receipt\nOrder 4821\nCustomer: John Carter\nTotal: 64.90 USD",
+          "fields": [
+            "Payment receipt",
+            "4821",
+            "John Carter",
+            "64.90 USD"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "noisy_scan_en",
+      "file": "noisy_scan_en.png",
+      "kind": "noisy-low-contrast-scan",
+      "languages": [
+        "en"
+      ],
+      "pages": [
+        {
+          "language": "en",
+          "transcript": "Delivery note\nReference DN-2026-17\nRecipient: Sofia Bennett\nCity: Rabat, Morocco",
+          "fields": [
+            "DN-2026-17",
+            "Sofia Bennett",
+            "Rabat",
+            "Morocco"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "photo_exif_fr",
+      "file": "photo_exif_fr.jpg",
+      "kind": "phone-photo-exif-orientation-6",
+      "languages": [
+        "fr"
+      ],
+      "pages": [
+        {
+          "language": "fr",
+          "transcript": "Royaume du Maroc\nAttestation de résidence\nTitulaire: Sara El Amrani\nAdresse: 8 avenue Hassan II\nVille: Tanger",
+          "fields": [
+            "Sara El Amrani",
+            "8 avenue Hassan II",
+            "Tanger"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "form_table_fr",
+      "file": "form_table_fr.png",
+      "kind": "table-form",
+      "languages": [
+        "fr"
+      ],
+      "pages": [
+        {
+          "language": "fr",
+          "transcript": "Formulaire de contact\nNom Prénom Ville\nBenali Yasmine Fès\nIdrissi Karim Salé",
+          "fields": [
+            "Formulaire de contact",
+            "Yasmine",
+            "Fès",
+            "Idrissi"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "multi_page_fr_ar",
+      "file": "multi_page_fr_ar.pdf",
+      "kind": "multi-page-scanned-pdf",
+      "languages": [
+        "fr",
+        "ar"
+      ],
+      "pages": [
+        {
+          "language": "fr",
+          "transcript": "Facture n° FA-2026-009\nClient: Omar Idrissi\nMontant: 245,00 MAD\nÉchéance: 30 avril 2027",
+          "fields": [
+            "FA-2026-009",
+            "Omar Idrissi",
+            "245,00 MAD"
+          ]
+        },
+        {
+          "language": "ar",
+          "transcript": "عقد الإيجار\nالمستأجر: عمر إدريسي\nالدار البيضاء\nالمبلغ: 245,00 درهم",
+          "fields": [
+            "عمر إدريسي",
+            "الدار البيضاء",
+            "245,00"
+          ]
+        }
+      ]
+    }
+  ]
+}

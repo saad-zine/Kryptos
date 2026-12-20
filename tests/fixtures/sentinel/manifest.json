@@ -1,0 +1,20 @@
+{
+  "note": "Synthetic sentinel values for privacy leak regression tests. Not real personal data.",
+  "sentinels": {
+    "name": "Zorblax Quinvale",
+    "email": "zorblax.quinvale@sentinel-leak.example",
+    "phone": "06 55 44 33 22",
+    "iban": "XX68 SENT INEL 0000 0000 01",
+    "card": "4242 4242 4242 4242",
+    "ice": "001234567890123",
+    "ssn": "123-45-6789",
+    "money": "7 777,77 MAD",
+    "address": "12 Zorblax Sentinel Street",
+    "date": "1988-07-14"
+  },
+  "fixtures": [
+    "sentinel_note.txt",
+    "sentinel_leaky.pdf",
+    "sentinel_scan.jpg"
+  ]
+}

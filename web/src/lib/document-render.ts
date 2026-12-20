@@ -128,7 +128,7 @@ function expandBoxes(
   }));
 }
 
-function redactPage(
+export function drawRedactedPage(
   ctx: CanvasRenderingContext2D,
   pageIndex: number,
   page: DocumentPage,
@@ -190,6 +190,37 @@ function redactPage(
   ctx.restore();
 }
 
+export type RedactedPdfPage = {
+  jpeg: Uint8Array;
+  width: number;
+  height: number;
+};
+
+/**
+ * Assemble a fresh image-only PDF from rendered page JPEGs. No original text,
+ * metadata, annotations or attachments are ever copied: every page is an
+ * embedded raster and document info is reset to fixed empty/Kryptos values.
+ */
+export async function assembleRedactedPdf(
+  pages: RedactedPdfPage[],
+): Promise<Uint8Array> {
+  const out = await PDFDocument.create();
+  out.setTitle("");
+  out.setAuthor("");
+  out.setSubject("");
+  out.setKeywords([]);
+  out.setCreator("Kryptos");
+  out.setProducer("Kryptos");
+  for (const page of pages) {
+    const width = Math.max(1, page.width);
+    const height = Math.max(1, page.height);
+    const image = await out.embedJpg(page.jpeg);
+    const outPage = out.addPage([width, height]);
+    outPage.drawImage(image, { x: 0, y: 0, width, height });
+  }
+  return out.save();
+}
+
 async function renderPdf(
   source: File | Blob,
   analysis: AnalyzedDocument,
@@ -202,13 +233,7 @@ async function renderPdf(
   const data = new Uint8Array(await source.arrayBuffer());
   const task = pdfjs.getDocument({ data }) as unknown as PdfTaskLike;
   const pdf = await task.promise;
-  const out = await PDFDocument.create();
-  out.setTitle("");
-  out.setAuthor("");
-  out.setSubject("");
-  out.setKeywords([]);
-  out.setCreator("Kryptos");
-  out.setProducer("Kryptos");
+  const renderedPages: RedactedPdfPage[] = [];
 
   try {
     for (let index = 0; index < pdf.numPages; index += 1) {
@@ -226,19 +251,21 @@ async function renderPdf(
       if (!ctx) throw new Error("Canvas 2D is unavailable.");
       const page = analysis.pages[index];
       if (page) {
-        redactPage(ctx, index, page, entities, disabled, canvas.width, canvas.height);
+        drawRedactedPage(ctx, index, page, entities, disabled, canvas.width, canvas.height);
       }
 
       const jpeg = await canvasToBlob(canvas, "image/jpeg", JPEG_QUALITY);
-      const image = await out.embedJpg(new Uint8Array(await jpeg.arrayBuffer()));
       const pageWidth = page?.width || viewport.width / scale;
       const pageHeight = page?.height || viewport.height / scale;
-      const outPage = out.addPage([pageWidth, pageHeight]);
-      outPage.drawImage(image, { x: 0, y: 0, width: pageWidth, height: pageHeight });
+      renderedPages.push({
+        jpeg: new Uint8Array(await jpeg.arrayBuffer()),
+        width: pageWidth,
+        height: pageHeight,
+      });
       pdfPage.cleanup?.();
     }
     options.onProgress?.({ stage: "assembling" });
-    const bytes = await out.save();
+    const bytes = await assembleRedactedPdf(renderedPages);
     const blob = new Blob([bytes as unknown as BlobPart], { type: "application/pdf" });
     return { blob, mime: "application/pdf", pageCount: pdf.numPages };
   } finally {
@@ -276,7 +303,7 @@ async function renderImage(
   options.onProgress?.({ stage: "redacting", page: 1, pages: 1 });
   const page = analysis.pages[0];
   if (page) {
-    redactPage(ctx, 0, page, entities, disabled, canvas.width, canvas.height);
+    drawRedactedPage(ctx, 0, page, entities, disabled, canvas.width, canvas.height);
   }
   const png = await canvasToBlob(canvas, "image/png");
   return { blob: png, mime: "image/png", pageCount: 1 };

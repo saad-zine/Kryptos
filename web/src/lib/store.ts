@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Hit } from "@/lib/anonymize";
+import { dedupeLedger, mergeLedger } from "@/lib/ledger";
 import type { LeakReport } from "@/lib/leak";
 import { providerInfo, type Provider } from "@/lib/models";
 import { NAV_ORDER_DEFAULT, type NavKey } from "@/lib/nav";
@@ -146,6 +147,7 @@ type State = {
   updateMessage: (threadId: string, messageId: string, updates: Partial<ChatMessage>) => void;
   record: (entry: Omit<Activity, "id" | "at">, entityDelta: number, doc?: boolean) => void;
   remember: (hits: Hit[]) => void;
+  clearLedger: () => void;
 };
 
 function uid() {
@@ -356,20 +358,8 @@ export const useVault = create<State>()(
             ...s.activity,
           ].slice(0, 500),
         })),
-      remember: (hits) =>
-        set((s) => {
-          const byValue = new Map(s.ledger.map((h) => [`${h.kind}:${h.value}`, h]));
-          const byToken = new Map(s.ledger.map((h) => [h.token, h]));
-          for (const h of hits) {
-            // Never let two different values claim the same token: replies are
-            // restored by token, so a duplicate would replace the wrong value.
-            const owner = byToken.get(h.token);
-            if (owner && `${owner.kind}:${owner.value}` !== `${h.kind}:${h.value}`) continue;
-            byValue.set(`${h.kind}:${h.value}`, h);
-            byToken.set(h.token, h);
-          }
-          return { ledger: [...byValue.values()].slice(-200) };
-        }),
+      remember: (hits) => set((s) => ({ ledger: mergeLedger(s.ledger, hits) })),
+      clearLedger: () => set({ ledger: [] }),
     }),
     {
       name: "kryptos-vault",
@@ -402,16 +392,7 @@ export const useVault = create<State>()(
             },
           };
         }
-        if (Array.isArray(merged.ledger)) {
-          const seen = new Set<string>();
-          merged.ledger = merged.ledger.filter((hit) => {
-            if (!hit?.token || seen.has(hit.token)) return false;
-            seen.add(hit.token);
-            return true;
-          });
-        } else {
-          merged.ledger = [];
-        }
+        merged.ledger = dedupeLedger(merged.ledger);
         return merged;
       },
     },

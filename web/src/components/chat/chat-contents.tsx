@@ -30,7 +30,7 @@ export function ChatContents({ messages }: { messages: ChatMessage[] }) {
               </div>
               <div className="text-xs text-fg/80 line-clamp-2 leading-snug group-hover:text-fg">
                 {renderInlineMarkdown(
-                  m.masked || m.content || m.attachments?.[0]?.name || "Attached file",
+                  (m.masked ?? m.content) || m.attachments?.[0]?.name || "Attached file",
                 )}
               </div>
             </button>

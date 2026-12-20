@@ -1,0 +1,533 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-20T12:14:59Z",
+  "fixture_manifest": "tests\\fixtures\\ocr\\manifest.json",
+  "runs": 1,
+  "configs": {
+    "tesseract_eng_raw": {
+      "lang": "eng",
+      "mode": "raw",
+      "description": "Tesseract.js eng only on raw pages (previous baseline).",
+      "rows": [
+        {
+          "fixture": "en_invoice",
+          "page": 0,
+          "language": "en",
+          "cer": 0.066116,
+          "wer": 0.047619,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 212,
+          "steps": [],
+          "ocr_lines": 6
+        },
+        {
+          "fixture": "fr_lettre",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.018349,
+          "wer": 0.095238,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 179,
+          "steps": [],
+          "ocr_lines": 5
+        },
+        {
+          "fixture": "ar_identity",
+          "page": 0,
+          "language": "ar",
+          "cer": 0.886076,
+          "wer": 1.0,
+          "field_recall": 0.333333,
+          "fields_found": 1,
+          "fields_total": 3,
+          "ms": 126,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "mixed_fr_ar",
+          "page": 0,
+          "language": "mixed",
+          "cer": 0.292929,
+          "wer": 0.294118,
+          "field_recall": 0.333333,
+          "fields_found": 1,
+          "fields_total": 3,
+          "ms": 126,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "rotated_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 3,
+          "fields_total": 3,
+          "ms": 163,
+          "steps": [],
+          "ocr_lines": 6
+        },
+        {
+          "fixture": "low_contrast_en",
+          "page": 0,
+          "language": "en",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 108,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "noisy_scan_en",
+          "page": 0,
+          "language": "en",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 141,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "photo_exif_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.009434,
+          "wer": 0.058824,
+          "field_recall": 0.666667,
+          "fields_found": 2,
+          "fields_total": 3,
+          "ms": 169,
+          "steps": [],
+          "ocr_lines": 5
+        },
+        {
+          "fixture": "form_table_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.723684,
+          "wer": 0.75,
+          "field_recall": 0.25,
+          "fields_found": 1,
+          "fields_total": 4,
+          "ms": 63,
+          "steps": [],
+          "ocr_lines": 1
+        },
+        {
+          "fixture": "multi_page_fr_ar",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.012048,
+          "wer": 0.0625,
+          "field_recall": 1.0,
+          "fields_found": 3,
+          "fields_total": 3,
+          "ms": 142,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "multi_page_fr_ar",
+          "page": 1,
+          "language": "ar",
+          "cer": 0.78125,
+          "wer": 0.818182,
+          "field_recall": 0.333333,
+          "fields_found": 1,
+          "fields_total": 3,
+          "ms": 112,
+          "steps": [],
+          "ocr_lines": 4
+        }
+      ],
+      "summary": {
+        "cer": 0.219512,
+        "wer": 0.240964,
+        "field_recall": 0.736842,
+        "fields_found": 28,
+        "fields_total": 38,
+        "median_ms": 141,
+        "pages": 11,
+        "wall_seconds": 2.41
+      }
+    },
+    "tesseract_multi_raw": {
+      "lang": "eng+fra+ara",
+      "mode": "raw",
+      "description": "Tesseract.js eng+fra+ara on raw pages.",
+      "rows": [
+        {
+          "fixture": "en_invoice",
+          "page": 0,
+          "language": "en",
+          "cer": 0.066116,
+          "wer": 0.047619,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 219,
+          "steps": [],
+          "ocr_lines": 6
+        },
+        {
+          "fixture": "fr_lettre",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 160,
+          "steps": [],
+          "ocr_lines": 5
+        },
+        {
+          "fixture": "ar_identity",
+          "page": 0,
+          "language": "ar",
+          "cer": 0.202532,
+          "wer": 0.166667,
+          "field_recall": 1.0,
+          "fields_found": 3,
+          "fields_total": 3,
+          "ms": 206,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "mixed_fr_ar",
+          "page": 0,
+          "language": "mixed",
+          "cer": 0.292929,
+          "wer": 0.294118,
+          "field_recall": 0.333333,
+          "fields_found": 1,
+          "fields_total": 3,
+          "ms": 158,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "rotated_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 3,
+          "fields_total": 3,
+          "ms": 158,
+          "steps": [],
+          "ocr_lines": 6
+        },
+        {
+          "fixture": "low_contrast_en",
+          "page": 0,
+          "language": "en",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 121,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "noisy_scan_en",
+          "page": 0,
+          "language": "en",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 158,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "photo_exif_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.018868,
+          "wer": 0.058824,
+          "field_recall": 0.666667,
+          "fields_found": 2,
+          "fields_total": 3,
+          "ms": 305,
+          "steps": [],
+          "ocr_lines": 5
+        },
+        {
+          "fixture": "form_table_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.723684,
+          "wer": 0.75,
+          "field_recall": 0.25,
+          "fields_found": 1,
+          "fields_total": 4,
+          "ms": 73,
+          "steps": [],
+          "ocr_lines": 1
+        },
+        {
+          "fixture": "multi_page_fr_ar",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.012048,
+          "wer": 0.0625,
+          "field_recall": 0.666667,
+          "fields_found": 2,
+          "fields_total": 3,
+          "ms": 220,
+          "steps": [],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "multi_page_fr_ar",
+          "page": 1,
+          "language": "ar",
+          "cer": 0.34375,
+          "wer": 0.545455,
+          "field_recall": 0.333333,
+          "fields_found": 1,
+          "fields_total": 3,
+          "ms": 252,
+          "steps": [],
+          "ocr_lines": 4
+        }
+      ],
+      "summary": {
+        "cer": 0.135163,
+        "wer": 0.150603,
+        "field_recall": 0.763158,
+        "fields_found": 29,
+        "fields_total": 38,
+        "median_ms": 160,
+        "pages": 11,
+        "wall_seconds": 2.93
+      }
+    },
+    "tesseract_multi_preprocessed": {
+      "lang": "eng+fra+ara",
+      "mode": "preprocessed",
+      "description": "Tesseract.js eng+fra+ara with browser preprocessing: bounded resize, projection-profile deskew, conditional median denoise and CLAHE contrast.",
+      "rows": [
+        {
+          "fixture": "en_invoice",
+          "page": 0,
+          "language": "en",
+          "cer": 0.066116,
+          "wer": 0.047619,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 380,
+          "steps": [
+            "resize x1.845",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 6
+        },
+        {
+          "fixture": "fr_lettre",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 316,
+          "steps": [
+            "resize x1.845",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 5
+        },
+        {
+          "fixture": "ar_identity",
+          "page": 0,
+          "language": "ar",
+          "cer": 0.367089,
+          "wer": 0.5,
+          "field_recall": 0.666667,
+          "fields_found": 2,
+          "fields_total": 3,
+          "ms": 395,
+          "steps": [
+            "resize x1.919",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "mixed_fr_ar",
+          "page": 0,
+          "language": "mixed",
+          "cer": 0.020202,
+          "wer": 0.058824,
+          "field_recall": 0.666667,
+          "fields_found": 2,
+          "fields_total": 3,
+          "ms": 484,
+          "steps": [
+            "resize x1.919",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 5
+        },
+        {
+          "fixture": "rotated_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 3,
+          "fields_total": 3,
+          "ms": 318,
+          "steps": [
+            "resize x1.692",
+            "deskew -4.00 deg",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 6
+        },
+        {
+          "fixture": "low_contrast_en",
+          "page": 0,
+          "language": "en",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 231,
+          "steps": [
+            "resize x2.000",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "noisy_scan_en",
+          "page": 0,
+          "language": "en",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 4,
+          "fields_total": 4,
+          "ms": 343,
+          "steps": [
+            "resize x2.000",
+            "median blur (noise 4.8)",
+            "clahe"
+          ],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "photo_exif_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.018868,
+          "wer": 0.058824,
+          "field_recall": 0.666667,
+          "fields_found": 2,
+          "fields_total": 3,
+          "ms": 476,
+          "steps": [
+            "resize x2.000",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 5
+        },
+        {
+          "fixture": "form_table_fr",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.684211,
+          "wer": 0.75,
+          "field_recall": 0.25,
+          "fields_found": 1,
+          "fields_total": 4,
+          "ms": 391,
+          "steps": [
+            "resize x2.000",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 2
+        },
+        {
+          "fixture": "multi_page_fr_ar",
+          "page": 0,
+          "language": "fr",
+          "cer": 0.0,
+          "wer": 0.0,
+          "field_recall": 1.0,
+          "fields_found": 3,
+          "fields_total": 3,
+          "ms": 374,
+          "steps": [
+            "resize x2.000",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 4
+        },
+        {
+          "fixture": "multi_page_fr_ar",
+          "page": 1,
+          "language": "ar",
+          "cer": 0.078125,
+          "wer": 0.181818,
+          "field_recall": 0.666667,
+          "fields_found": 2,
+          "fields_total": 3,
+          "ms": 331,
+          "steps": [
+            "resize x2.000",
+            "denoise skipped (clean)",
+            "clahe"
+          ],
+          "ocr_lines": 4
+        }
+      ],
+      "summary": {
+        "cer": 0.099594,
+        "wer": 0.120482,
+        "field_recall": 0.815789,
+        "fields_found": 31,
+        "fields_total": 38,
+        "median_ms": 374,
+        "pages": 11,
+        "wall_seconds": 9.79
+      }
+    }
+  }
+}
