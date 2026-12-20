@@ -263,7 +263,7 @@ function segmentBlocks(text: string): Block[] {
   return blocks;
 }
 
-function renderTable({ rows }: { rows: string[][] }): ReactNode {
+function renderTable({ rows, highlight }: { rows: string[][]; highlight: string[] }): ReactNode {
   if (rows.length === 0) return null;
   const header = rows[0];
   const body = rows.slice(1);
@@ -277,7 +277,7 @@ function renderTable({ rows }: { rows: string[][] }): ReactNode {
                 key={index}
                 className="border border-line/30 p-1 text-left text-fg/80 font-medium"
               >
-                {renderInline(cell)}
+                {renderInline(cell, "c", highlight)}
               </th>
             ))}
           </tr>
@@ -287,7 +287,7 @@ function renderTable({ rows }: { rows: string[][] }): ReactNode {
             <tr key={rowIndex}>
               {row.map((cell, cellIndex) => (
                 <td key={cellIndex} className="border border-line/30 p-1 text-left text-fg">
-                  {renderInline(cell)}
+                  {renderInline(cell, "c", highlight)}
                 </td>
               ))}
             </tr>
@@ -298,7 +298,7 @@ function renderTable({ rows }: { rows: string[][] }): ReactNode {
   );
 }
 
-function renderListItems(items: ListItem[], nested = false): ReactNode {
+function renderListItems(items: ListItem[], nested = false, highlight: string[] = []): ReactNode {
   if (items.length === 0) return null;
   const ordered = items[0].ordered;
   const Tag = ordered ? "ol" : "ul";
@@ -311,8 +311,8 @@ function renderListItems(items: ListItem[], nested = false): ReactNode {
     >
       {items.map((item, index) => (
         <li key={index} className="whitespace-pre-wrap pl-1 leading-relaxed">
-          {renderItemText(item.text)}
-          {item.children.length > 0 ? renderListItems(item.children, true) : null}
+          {renderItemText(item.text, highlight)}
+          {item.children.length > 0 ? renderListItems(item.children, true, highlight) : null}
         </li>
       ))}
     </Tag>
@@ -324,19 +324,19 @@ function renderListItems(items: ListItem[], nested = false): ReactNode {
  * keeps the phrase bold, so "Model Components - Details ..." reads as a
  * titled entry rather than one long run-on line.
  */
-function renderItemText(text: string): ReactNode {
+function renderItemText(text: string, highlight: string[] = []): ReactNode {
   const lead = text.match(LEAD_IN_RE);
-  if (!lead) return renderInline(text);
+  if (!lead) return renderInline(text, "i", highlight);
   return (
     <>
       <strong className="font-semibold text-fg">{lead[1]}</strong>
       {" - "}
-      {renderInline(lead[2])}
+      {renderInline(lead[2], "i", highlight)}
     </>
   );
 }
 
-function renderHeading({ level, text }: { level: number; text: string }): ReactNode {
+function renderHeading({ level, text, highlight }: { level: number; text: string; highlight: string[] }): ReactNode {
   const Tag = `h${Math.min(level, 4)}` as "h1" | "h2" | "h3" | "h4";
   let size = "text-sm font-semibold";
   if (level === 1) {
@@ -344,43 +344,43 @@ function renderHeading({ level, text }: { level: number; text: string }): ReactN
   } else if (level === 2) {
     size = "text-base font-semibold tracking-tight";
   }
-  return <Tag className={`${size} mb-2 mt-5 text-fg first:mt-0`}>{renderInline(text)}</Tag>;
+  return <Tag className={`${size} mb-2 mt-5 text-fg first:mt-0`}>{renderInline(text, "i", highlight)}</Tag>;
 }
 
-function renderLabel({ text }: { text: string }): ReactNode {
+function renderLabel({ text, highlight }: { text: string; highlight: string[] }): ReactNode {
   return (
     <p className="mb-1.5 mt-4 text-sm font-semibold text-fg first:mt-0">
-      {renderInline(`**${text}**`)}
+      {renderInline(`**${text}**`, "i", highlight)}
     </p>
   );
 }
 
-function renderBlock(block: Block, index: number): ReactNode {
+function renderBlock(block: Block, index: number, highlight: string[]): ReactNode {
   switch (block.kind) {
     case "fence":
       return <CodeBlock key={`fence-${index}`} code={block.code} />;
     case "heading":
       return (
         <Fragment key={`heading-${index}`}>
-          {renderHeading({ level: block.level, text: block.text })}
+          {renderHeading({ level: block.level, text: block.text, highlight })}
         </Fragment>
       );
     case "label":
-      return <Fragment key={`label-${index}`}>{renderLabel({ text: block.text })}</Fragment>;
+      return <Fragment key={`label-${index}`}>{renderLabel({ text: block.text, highlight })}</Fragment>;
     case "rule":
       return <hr key={`rule-${index}`} className="my-3 border-line" />;
     case "table":
       return (
-        <Fragment key={`table-${index}`}>{renderTable({ rows: block.rows })}</Fragment>
+        <Fragment key={`table-${index}`}>{renderTable({ rows: block.rows, highlight })}</Fragment>
       );
     case "list":
       return (
-        <Fragment key={`list-${index}`}>{renderListItems(block.items)}</Fragment>
+        <Fragment key={`list-${index}`}>{renderListItems(block.items, false, highlight)}</Fragment>
       );
     case "text":
       return (
         <p key={`text-${index}`} className="mb-3 leading-relaxed">
-          {renderInline(block.text)}
+          {renderInline(block.text, "i", highlight)}
         </p>
       );
   }
@@ -388,11 +388,11 @@ function renderBlock(block: Block, index: number): ReactNode {
 
 /** Render raw AI content: code fences become code blocks, tables become HTML
  * tables, lists become <ul>/<ol>, the rest is cleaned text. */
-export function renderAiContent(text: string): ReactNode {
+export function renderAiContent(text: string, highlight: string[] = []): ReactNode {
   if (!text || text.trim() === "") {
-    return <p className="whitespace-pre-wrap mb-2">{renderInline(text)}</p>;
+    return <p className="whitespace-pre-wrap mb-2">{renderInline(text, "i", highlight)}</p>;
   }
 
-  const parts = segmentBlocks(text).map(renderBlock);
-  return parts.length ? parts : <p className="whitespace-pre-wrap mb-2">{renderInline(text)}</p>;
+  const parts = segmentBlocks(text).map((block, index) => renderBlock(block, index, highlight));
+  return parts.length ? parts : <p className="whitespace-pre-wrap mb-2">{renderInline(text, "i", highlight)}</p>;
 }

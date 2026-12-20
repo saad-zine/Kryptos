@@ -133,6 +133,40 @@ ORGANIZATION_PATTERN = re.compile(
 # Must be at word boundary, not preceded by digit-dash, not followed by digit/dash
 ZIP_PATTERN = re.compile(r"(?<!\d-)\b\d{5}(?:-\d{4})?(?![-\d])")
 
+# Monetary amounts: require a currency symbol, code, name or Arabic name next
+# to the number so plain IDs, dates, card numbers and counts stay in clear.
+# Covers MAD/DH, EUR/€, USD/$, GBP/£, US$/CA$, Arabic dirham/riyal,
+# Arabic-Indic digits and space/NBSP/dot/comma/Arabic grouping.
+MONEY_DIGITS = r"0-9\u0660-\u0669\u06F0-\u06F9"
+MONEY_LETTERS = r"A-Za-z\u00C0-\u024F\u0621-\u064A"
+MONEY_SPACE = r"[ \u00A0\u202F]"
+MONEY_GROUPING = r"[ \u00A0\u202F\u066C.,]"
+MONEY_DECIMAL = r"[.,\u066B]"
+MONEY_SYMBOL = r"[$€£¥₹₽₺₦₩₪₫฿₱﷼]"
+MONEY_PREFIXED_DOLLAR = r"(?:US|CA|AU|NZ|HK|NT|SG|S|C|A|R|MX|BR)\$"
+MONEY_CODES = (
+    r"(?:MAD|DHS?|USD|EUR|GBP|CHF|CAD|AUD|JPY|CNY|AED|SAR|QAR|KWD|TND|DZD|EGP|"
+    r"JOD|ILS|TRY|RUB|INR|BRL|MXN|ZAR|NGN|XOF|XAF|درهم|دراهم|ريال|دينار|دولار|"
+    r"يورو|جنيه|د\.م\.?|DIRHAMS?|EUROS?|(?:US\s+)?DOLLARS?|RIYALS?|DINARS?|"
+    r"YUAN|YEN|FRANCS?|PESOS?|RUBLES?|RUPEES?|CENTIMES?)"
+)
+MONEY_CURRENCY = (
+    rf"(?:{MONEY_PREFIXED_DOLLAR}|{MONEY_SYMBOL}|{MONEY_CODES}(?![{MONEY_LETTERS}]))"
+)
+MONEY_NUMBER = (
+    rf"(?:[{MONEY_DIGITS}]{{1,3}}"
+    rf"(?:{MONEY_GROUPING}[{MONEY_DIGITS}]{{2,3}})+"
+    rf"(?:{MONEY_DECIMAL}[{MONEY_DIGITS}]{{1,2}})?"
+    rf"|[{MONEY_DIGITS}]+(?:{MONEY_DECIMAL}[{MONEY_DIGITS}]{{1,2}})?)"
+)
+MONEY_PATTERN = re.compile(
+    rf"(?:(?<![{MONEY_LETTERS}]){MONEY_PREFIXED_DOLLAR}{MONEY_SPACE}*{MONEY_NUMBER}"
+    rf"|{MONEY_SYMBOL}{MONEY_SPACE}*{MONEY_NUMBER}"
+    rf"|(?<![{MONEY_LETTERS}]){MONEY_CODES}(?![{MONEY_LETTERS}]){MONEY_SPACE}*{MONEY_NUMBER}"
+    rf"|(?<![{MONEY_DIGITS}.,\u066B\u066C]){MONEY_NUMBER}{MONEY_SPACE}*{MONEY_CURRENCY})",
+    re.IGNORECASE,
+)
+
 # Dates: 03/15/2024, March 15, 2024, 15 March 2024, Jan 1, 2000
 # MM/DD/YYYY with valid month 01-12 | Month DD, YYYY | DD Month YYYY
 MONTH = (
@@ -151,6 +185,7 @@ DATE_PATTERN = re.compile(
 email_detector = RegexDetector("EMAIL", EMAIL_PATTERN, group=1)
 phone_detector = RegexDetector("PHONE", PHONE_PATTERN)
 intl_phone_detector = RegexDetector("PHONE", INTL_PHONE_PATTERN)
+money_detector = RegexDetector("MONEY", MONEY_PATTERN)
 zip_detector = RegexDetector("ZIP", ZIP_PATTERN)
 date_detector = RegexDetector("DATE", DATE_PATTERN)
 ice_detector = RegexDetector(
@@ -177,6 +212,7 @@ ALL_REGEX_DETECTORS = [
     email_detector,
     phone_detector,
     intl_phone_detector,
+    money_detector,
     zip_detector,
     date_detector,
     ice_detector,

@@ -5,6 +5,7 @@ import {
   CircleUserRound,
   FileText,
   Gauge,
+  History,
   House,
   Pencil,
   Plus,
@@ -47,6 +48,10 @@ export function MarkPlus({ className }: Props) {
 
 export function MarkBoard({ className }: Props) {
   return <Gauge className={className} {...iconProps} aria-hidden />;
+}
+
+export function MarkHistory({ className }: Props) {
+  return <History className={className} {...iconProps} aria-hidden />;
 }
 
 export function MarkHome({ className }: Props) {

@@ -32,6 +32,12 @@ export const modelsSchema = z.object({
   baseUrl: z.string().url().max(200),
 });
 
+export const groqDetectSchema = z.object({
+  apiKey: z.string().min(8).max(400),
+  model: z.string().min(1).max(120),
+  text: z.string().min(1).max(40000),
+});
+
 // Shared by both maps; only gemini differs between chat and model discovery.
 const OPENAI_BASE = "https://api.openai.com/v1";
 const GROQ_BASE = "https://api.groq.com/openai/v1";

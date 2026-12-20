@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { KeyRound, Keyboard, Loader2, PanelLeft, SlidersHorizontal } from "lucide-react";
+import { KeyRound, Keyboard, Loader2, Palette, PanelLeft, SlidersHorizontal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { MarkMoney, MarkSearch } from "@/components/marks";
+import { ThemeCards } from "@/components/settings/theme-cards";
 import { PROVIDERS, providerInfo, type Provider } from "@/lib/models";
 import { NAV_META, NAV_ORDER_DEFAULT, orderedNav, type NavKey } from "@/lib/nav";
 import { relayModels } from "@/lib/relay";
@@ -18,12 +19,13 @@ const SCOPES: { id: AnonymizeScope; label: string; note: string }[] = [
   { id: "text", label: "Prompt only", note: "Mask the prompt, leave attached text as written." },
 ];
 
-type SectionID = "api-key" | "shortcuts" | "preferences" | "sidebar" | "full-access";
+type SectionID = "api-key" | "shortcuts" | "preferences" | "appearance" | "sidebar" | "full-access";
 
 const SECTIONS: { id: SectionID; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { id: "api-key", label: "API key", icon: KeyRound },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
+  { id: "appearance", label: "Appearance", icon: Palette },
   { id: "sidebar", label: "Sidebar", icon: PanelLeft },
   { id: "full-access", label: "Full access", icon: MarkMoney },
 ];
@@ -40,6 +42,8 @@ function SettingsPage() {
       restoreReplies: s.restoreReplies,
       anonymizeScope: s.anonymizeScope,
       anonymizeShortcut: s.anonymizeShortcut,
+      keepDocumentOriginals: s.keepDocumentOriginals,
+      historyRetentionDays: s.historyRetentionDays,
     })),
   );
   const providerKeys = useVault((s) => s.providerKeys);
@@ -77,6 +81,8 @@ function SettingsPage() {
       restoreReplies: current.restoreReplies,
       anonymizeScope: current.anonymizeScope,
       anonymizeShortcut: current.anonymizeShortcut,
+      keepDocumentOriginals: current.keepDocumentOriginals,
+      historyRetentionDays: current.historyRetentionDays,
     };
     setDraft(next);
     setExpanded(next.provider);
@@ -519,6 +525,48 @@ function SettingsPage() {
                 </button>
               </div>
 
+              <div className="flex items-start gap-3 border-b border-line/60 px-4 py-4">
+                <span className="flex-1">
+                  <span className="block text-sm font-bold text-fg">Keep originals in history</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-muted">
+                    Save the original file and original values in local history so you can preview
+                    them and see what each token replaced. This data stays in this browser.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.keepDocumentOriginals}
+                  aria-label="Keep originals in history"
+                  onClick={() =>
+                    update({ keepDocumentOriginals: !draft.keepDocumentOriginals })
+                  }
+                  className="mt-0.5 shrink-0 rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
+                >
+                  <Switch on={draft.keepDocumentOriginals} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3 border-b border-line/60 px-4 py-4">
+                <span className="flex-1">
+                  <span className="block text-sm font-bold text-fg">History retention</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-muted">
+                    Automatically remove saved documents after this period.
+                  </span>
+                </span>
+                <select
+                  aria-label="History retention"
+                  value={draft.historyRetentionDays}
+                  onChange={(e) => update({ historyRetentionDays: Number(e.target.value) })}
+                  className="rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg outline-none focus:border-fg"
+                >
+                  <option value={0}>Keep until deleted</option>
+                  <option value={7}>7 days</option>
+                  <option value={30}>30 days</option>
+                  <option value={90}>90 days</option>
+                </select>
+              </div>
+
               <div className="px-4 py-4">
                 <p className="text-xs tracking-wide text-faint uppercase">Anonymize</p>
                 <div className="mt-2 space-y-1">
@@ -551,6 +599,15 @@ function SettingsPage() {
                 </div>
               </div>
             </div>
+          </section>
+
+          <section id="appearance" className="scroll-mt-6 pt-12">
+            <h2 className="text-xl tracking-tight text-fg">Appearance</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+              Choose the secondary color for dark mode. Pick the signal that feels right for your
+              workspace.
+            </p>
+            <ThemeCards />
           </section>
 
           <section id="sidebar" className="scroll-mt-6 pt-12">

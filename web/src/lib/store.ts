@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Hit } from "@/lib/anonymize";
+import type { LeakReport } from "@/lib/leak";
 import { providerInfo, type Provider } from "@/lib/models";
 import { NAV_ORDER_DEFAULT, type NavKey } from "@/lib/nav";
 
@@ -16,6 +17,8 @@ export type KeySettings = {
   restoreReplies: boolean;
   anonymizeScope: AnonymizeScope;
   anonymizeShortcut: string;
+  keepDocumentOriginals: boolean;
+  historyRetentionDays: number;
 };
 
 export type ProviderConfig = {
@@ -29,6 +32,23 @@ export type Attachment = {
   name: string;
   size: number;
   text: string;
+  /** Original image for attachments that can be face-redacted in the preview. */
+  imageFile?: File;
+  /** Full tokenized text before any per-value toggles. */
+  allMasked?: string;
+  /** Every detected replacement, including the ones toggled off. */
+  allHits?: Hit[];
+  /** Text the model would receive after the current toggles. */
+  masked?: string;
+  /** Replacements still enabled; disabled values stay in clear. */
+  hits?: Hit[];
+  /** Tokens the user switched off in the preview. */
+  disabled?: string[];
+  /** Preview lifecycle for the document. */
+  preview?: "scanning" | "ready" | "error";
+  previewError?: string;
+  /** Image-only: whether detected faces should be blurred. */
+  blurFaces?: boolean;
 };
 
 export type ChatAttachment = {
@@ -45,6 +65,7 @@ export type ChatMessage = {
   content: string;
   masked?: string;
   hits?: Hit[];
+  leaks?: LeakReport;
   attachments?: ChatAttachment[];
   held?: boolean;
   at?: number;
@@ -75,8 +96,17 @@ type State = {
   restoreReplies: boolean;
   anonymizeScope: AnonymizeScope;
   anonymizeShortcut: string;
+  /** Optional Groq detector for the Anonymize tab and chat attachments. */
+  anonymizeGroqKey: string;
+  anonymizeGroqModel: string;
+  anonymizeGroqEnabled: boolean;
   navOrder: NavKey[];
   strict: boolean;
+  threshold: number;
+  /** Keep original files/text in local document history instead of only anonymized output. */
+  keepDocumentOriginals: boolean;
+  /** Days to retain history documents; 0 means keep until manually deleted. */
+  historyRetentionDays: number;
   threads: Thread[];
   activeId: string;
   newSessionAutoAnonymize: boolean;
@@ -99,8 +129,12 @@ type State = {
   setRestoreReplies: (v: boolean) => void;
   setAnonymizeScope: (v: AnonymizeScope) => void;
   setAnonymizeShortcut: (v: string) => void;
+  setAnonymizeGroqKey: (v: string) => void;
+  setAnonymizeGroqModel: (v: string) => void;
+  setAnonymizeGroqEnabled: (v: boolean) => void;
   setNavOrder: (v: NavKey[]) => void;
   setStrict: (v: boolean) => void;
+  setThreshold: (v: number) => void;
   newThread: () => void;
   startNewSession: () => void;
   createThread: (messages: ChatMessage[], autoAnonymize?: boolean) => string;
@@ -129,6 +163,22 @@ function uniqueTitle(base: string, threads: Thread[], excludeId?: string) {
   return `${clean} ${n}`;
 }
 
+// The app was called Nemo before the rename. Copy the saved vault once so
+// threads, keys and the ledger survive, then let the new key take over.
+if (typeof window !== "undefined") {
+  try {
+    if (localStorage.getItem("kryptos-vault") === null) {
+      const legacy = localStorage.getItem("nemo-vault");
+      if (legacy !== null) {
+        localStorage.setItem("kryptos-vault", legacy);
+        localStorage.removeItem("nemo-vault");
+      }
+    }
+  } catch {
+    /* storage blocked: start with the defaults */
+  }
+}
+
 export const useVault = create<State>()(
   persist(
     (set) => ({
@@ -140,8 +190,14 @@ export const useVault = create<State>()(
       restoreReplies: true,
       anonymizeScope: "both",
       anonymizeShortcut: "Ctrl+H",
+      anonymizeGroqKey: "",
+      anonymizeGroqModel: "llama-3.3-70b-versatile",
+      anonymizeGroqEnabled: false,
       navOrder: NAV_ORDER_DEFAULT,
       strict: true,
+      threshold: 0.5,
+      keepDocumentOriginals: false,
+      historyRetentionDays: 0,
       threads: [],
       activeId: "",
       newSessionAutoAnonymize: false,
@@ -211,8 +267,12 @@ export const useVault = create<State>()(
       setRestoreReplies: (restoreReplies) => set({ restoreReplies }),
       setAnonymizeScope: (anonymizeScope) => set({ anonymizeScope }),
       setAnonymizeShortcut: (anonymizeShortcut) => set({ anonymizeShortcut }),
+      setAnonymizeGroqKey: (anonymizeGroqKey) => set({ anonymizeGroqKey }),
+      setAnonymizeGroqModel: (anonymizeGroqModel) => set({ anonymizeGroqModel }),
+      setAnonymizeGroqEnabled: (anonymizeGroqEnabled) => set({ anonymizeGroqEnabled }),
       setNavOrder: (navOrder) => set({ navOrder }),
       setStrict: (strict) => set({ strict }),
+      setThreshold: (threshold) => set({ threshold }),
       newThread: () =>
         set(() => ({
           activeId: "",
@@ -298,13 +358,21 @@ export const useVault = create<State>()(
         })),
       remember: (hits) =>
         set((s) => {
-          const map = new Map(s.ledger.map((h) => [`${h.kind}:${h.value}`, h]));
-          for (const h of hits) map.set(`${h.kind}:${h.value}`, h);
-          return { ledger: [...map.values()].slice(-200) };
+          const byValue = new Map(s.ledger.map((h) => [`${h.kind}:${h.value}`, h]));
+          const byToken = new Map(s.ledger.map((h) => [h.token, h]));
+          for (const h of hits) {
+            // Never let two different values claim the same token: replies are
+            // restored by token, so a duplicate would replace the wrong value.
+            const owner = byToken.get(h.token);
+            if (owner && `${owner.kind}:${owner.value}` !== `${h.kind}:${h.value}`) continue;
+            byValue.set(`${h.kind}:${h.value}`, h);
+            byToken.set(h.token, h);
+          }
+          return { ledger: [...byValue.values()].slice(-200) };
         }),
     }),
     {
-      name: "nemo-vault",
+      name: "kryptos-vault",
       merge: (persisted, current) => {
         const merged = { ...current, ...(persisted as Partial<State>) };
         if (Array.isArray(merged.threads)) {
@@ -333,6 +401,16 @@ export const useVault = create<State>()(
               baseUrl: merged.baseUrl || providerInfo(merged.provider).baseUrl,
             },
           };
+        }
+        if (Array.isArray(merged.ledger)) {
+          const seen = new Set<string>();
+          merged.ledger = merged.ledger.filter((hit) => {
+            if (!hit?.token || seen.has(hit.token)) return false;
+            seen.add(hit.token);
+            return true;
+          });
+        } else {
+          merged.ledger = [];
         }
         return merged;
       },

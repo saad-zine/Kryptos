@@ -29,15 +29,15 @@ LABEL_MAP = {
     "CREDITCARD": "CARD",
     "CREDITCARDISSUER": "ORGANIZATION",
     "MASKEDNUMBER": "ID",
+    "AMOUNT": "MONEY",
+    "CURRENCY": "MONEY",
+    "CURRENCYCODE": "MONEY",
+    "CURRENCYNAME": "MONEY",
+    "CURRENCYSYMBOL": "MONEY",
 }
 
 DEFAULT_SKIP_LABELS = {
     "AGE",
-    "AMOUNT",
-    "CURRENCY",
-    "CURRENCYCODE",
-    "CURRENCYNAME",
-    "CURRENCYSYMBOL",
     "EYECOLOR",
     "GENDER",
     "HEIGHT",
@@ -267,6 +267,7 @@ class NerDetector:
         exclude_labels: set[str] | None = None,
         cache_dir: str | Path | None = None,
         device: str | None = None,
+        model_name: str | None = None,
     ) -> None:
         logging.set_verbosity_error()
         logging.disable_progress_bar()
@@ -285,9 +286,9 @@ class NerDetector:
         dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
         cache = str(cache_dir or MODEL_CACHE_DIR)
 
-        self.tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, cache_dir=cache)
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name or MODEL_NAME, cache_dir=cache)
         self.model = AutoModelForTokenClassification.from_pretrained(
-            MODEL_NAME,
+            model_name or MODEL_NAME,
             cache_dir=cache,
             dtype=dtype,
         )

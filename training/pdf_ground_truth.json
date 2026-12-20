@@ -1,0 +1,140 @@
+[
+  {
+    "page": 1,
+    "text": "Objet : demande de rendez-vous\n\nBonjour, je m'appelle Latifa Sebti et je vous contacte au +212 6-86-23-21-36. Je réside à Marrakech au Boulevard Mohammed V n° 66. Merci de me répondre sur latifa.sebti95@menara.ma.\n",
+    "spans": [
+      {
+        "start": 54,
+        "end": 60,
+        "label": "FIRSTNAME"
+      },
+      {
+        "start": 61,
+        "end": 66,
+        "label": "LASTNAME"
+      },
+      {
+        "start": 90,
+        "end": 108,
+        "label": "PHONE"
+      },
+      {
+        "start": 135,
+        "end": 155,
+        "label": "STREET"
+      },
+      {
+        "start": 159,
+        "end": 161,
+        "label": "BUILDINGNUMBER"
+      },
+      {
+        "start": 188,
+        "end": 212,
+        "label": "EMAIL"
+      }
+    ]
+  },
+  {
+    "page": 2,
+    "text": "Pour le virement, merci d'utiliser le RIB 190119462764463286270934 au nom de Amine Ait Ali.\nsalam, ana smiti Nadia mn Agadir, waxa tqder t3eyeT 3lia 3la 05.29.01.57.71?\n",
+    "spans": [
+      {
+        "start": 42,
+        "end": 66,
+        "label": "BANKACCOUNT"
+      },
+      {
+        "start": 77,
+        "end": 82,
+        "label": "FIRSTNAME"
+      },
+      {
+        "start": 83,
+        "end": 90,
+        "label": "LASTNAME"
+      },
+      {
+        "start": 109,
+        "end": 114,
+        "label": "FIRSTNAME"
+      },
+      {
+        "start": 118,
+        "end": 124,
+        "label": "CITY"
+      },
+      {
+        "start": 153,
+        "end": 167,
+        "label": "PHONE"
+      }
+    ]
+  },
+  {
+    "page": 3,
+    "text": "salam, ana smiti Anas mn Salé, waxa tqder t3eyeT 3lia 3la 07.86.58.21.46?\nCURRICULUM VITAE\nLatifa Fassi\nAdresse : 178, Avenue des FAR, 24742 El Jadida\nTél : +212 6-66-42-41-55 | Email : latifa.fassi49@outlook.com\nNé(e) le : 08/11/1961\n",
+    "spans": [
+      {
+        "start": 17,
+        "end": 21,
+        "label": "FIRSTNAME"
+      },
+      {
+        "start": 25,
+        "end": 29,
+        "label": "CITY"
+      },
+      {
+        "start": 58,
+        "end": 72,
+        "label": "PHONE"
+      },
+      {
+        "start": 91,
+        "end": 97,
+        "label": "FIRSTNAME"
+      },
+      {
+        "start": 98,
+        "end": 103,
+        "label": "LASTNAME"
+      },
+      {
+        "start": 114,
+        "end": 117,
+        "label": "BUILDINGNUMBER"
+      },
+      {
+        "start": 119,
+        "end": 133,
+        "label": "STREET"
+      },
+      {
+        "start": 135,
+        "end": 140,
+        "label": "ZIPCODE"
+      },
+      {
+        "start": 141,
+        "end": 150,
+        "label": "CITY"
+      },
+      {
+        "start": 157,
+        "end": 175,
+        "label": "PHONE"
+      },
+      {
+        "start": 186,
+        "end": 212,
+        "label": "EMAIL"
+      },
+      {
+        "start": 224,
+        "end": 234,
+        "label": "DATEOFBIRTH"
+      }
+    ]
+  }
+]

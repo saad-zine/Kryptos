@@ -1,0 +1,65 @@
+{
+  "model": "training\\model_v2",
+  "device": "cuda",
+  "torch_dtype": "torch.bfloat16",
+  "threshold": 0.5,
+  "runs": 10,
+  "direct": [
+    {
+      "doc": "short",
+      "chars": 80,
+      "runs": 10,
+      "p50_ms": 675.8,
+      "p95_ms": 713.6,
+      "chars_per_s": 118.4,
+      "entities": 4
+    },
+    {
+      "doc": "medium",
+      "chars": 1200,
+      "runs": 10,
+      "p50_ms": 1206.3,
+      "p95_ms": 1267.5,
+      "chars_per_s": 994.8,
+      "entities": 59
+    },
+    {
+      "doc": "long",
+      "chars": 6000,
+      "runs": 10,
+      "p50_ms": 2433.9,
+      "p95_ms": 2541.3,
+      "chars_per_s": 2465.2,
+      "entities": 100
+    }
+  ],
+  "http": [
+    {
+      "doc": "short",
+      "chars": 80,
+      "runs": 10,
+      "p50_ms": 717.2,
+      "p95_ms": 732.4,
+      "chars_per_s": 111.6
+    },
+    {
+      "doc": "medium",
+      "chars": 1200,
+      "runs": 10,
+      "p50_ms": 1275.3,
+      "p95_ms": 1697.4,
+      "chars_per_s": 940.9
+    },
+    {
+      "doc": "long",
+      "chars": 6000,
+      "runs": 10,
+      "p50_ms": 2513.5,
+      "p95_ms": 2615.9,
+      "chars_per_s": 2387.1
+    }
+  ],
+  "peak_vram_mb": 2726.7,
+  "gpu": "NVIDIA GeForce GTX 1650 Ti",
+  "http_runs": 10
+}

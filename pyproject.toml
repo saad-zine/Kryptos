@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "anonymizer"
 version = "0.1.0"
-description = "Local PII anonymization engine for the Nemo localhost web app"
+description = "Local PII anonymization engine for the Kryptos localhost web app"
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [{name = "Seddzz"}]
@@ -21,6 +21,13 @@ dependencies = [
 dev = [
     "ruff",
     "pytest",
+    "pymupdf",
+]
+# Local OCR engine: PaddleOCR PP-OCRv6/v5 models through ONNX Runtime.
+ocr = [
+    "rapidocr>=3.10",
+    "onnxruntime",
+    "python-bidi",
 ]
 
 [tool.setuptools.packages.find]

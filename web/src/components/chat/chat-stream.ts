@@ -55,4 +55,5 @@ export async function pumpStream({ response, ledger, restoreReplies, onFrame }: 
     frame = null;
     flush();
   }
+  return accumulated;
 }

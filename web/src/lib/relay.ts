@@ -1,6 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
+import { ENTITY_KINDS } from "@/lib/anonymize";
 import { isParseFailure, readableError, upstreamError } from "@/lib/relay-errors";
-import { ENDPOINTS, MODEL_ENDPOINTS, modelsSchema, schema } from "@/lib/relay-provider";
+import {
+  ENDPOINTS,
+  MODEL_ENDPOINTS,
+  groqDetectSchema,
+  modelsSchema,
+  schema,
+} from "@/lib/relay-provider";
 import { extractText, sseTextStream } from "@/lib/relay-stream";
 
 const PLAIN_TEXT: ResponseInit = { headers: { "content-type": "text/plain; charset=utf-8" } };
@@ -130,6 +137,103 @@ export const relayChat = createServerFn({ method: "POST" })
     } catch (err) {
       const message = err instanceof Error ? err.message : "Relay failed";
       return raw(JSON.stringify({ ok: false, error: readableError(message) }), { status: 500 });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+const GROQ_DETECT_PROMPT = [
+  "You are a PII detection engine for a privacy tool.",
+  "Find personal or sensitive values in the user's text and return them as exact substrings.",
+  "",
+  'Return only JSON in this shape: {"entities":[{"text":"exact value from the text","kind":"PERSON"}]}',
+  `Allowed kinds: ${ENTITY_KINDS.join(", ")}.`,
+  "Rules:",
+  "- text must be copied exactly from the input, character for character.",
+  "- include names, organisations, emails, phone numbers, government IDs, bank accounts, cards, IPs, IBANs, dates of birth, addresses and monetary amounts.",
+  '- Monetary amounts use kind "MONEY" and must include the full amount together with its currency symbol, code or name, for example "12 500,00 MAD", "2500 DH", "$1,250.50", "€99.99", "2 500 درهم", "MAD 1 250,00" or "1.250,50 EUR". Detect every amount in salaries, invoices, totals, fees, balances, refunds, deposits and payment instructions, including Arabic-Indic digits.',
+  "- Do not confuse monetary amounts with dates, phone numbers, card numbers, IBANs or bank account numbers; those keep their own kind.",
+  "- do not include roles, generic words, headings, or public company names unless they identify the person.",
+  "- no duplicates and no overlapping values.",
+  '- When nothing sensitive is present, return {"entities":[]}.',
+].join("\n");
+
+type GroqEntity = { text: string; kind: string; score?: number };
+
+function parseGroqEntities(content: string): GroqEntity[] | null {
+  const cleaned = content
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/i, "")
+    .trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as { entities?: unknown };
+    if (!Array.isArray(parsed.entities)) return null;
+    const out: GroqEntity[] = [];
+    for (const raw of parsed.entities) {
+      if (!raw || typeof raw !== "object") continue;
+      const entity = raw as { text?: unknown; kind?: unknown; score?: unknown };
+      if (typeof entity.text !== "string" || !entity.text.trim()) continue;
+      if (typeof entity.kind !== "string" || !entity.kind.trim()) continue;
+      out.push({
+        text: entity.text,
+        kind: entity.kind.trim().toUpperCase(),
+        ...(typeof entity.score === "number" ? { score: entity.score } : {}),
+      });
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Groq-backed PII detection for the Anonymize tab and chat attachments. */
+export const relayGroqDetect = createServerFn({ method: "POST" })
+  .validator(groqDetectSchema)
+  .handler(async ({ data }) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${data.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: data.model,
+          temperature: 0,
+          max_completion_tokens: 2048,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: GROQ_DETECT_PROMPT },
+            { role: "user", content: data.text },
+          ],
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        choices?: { message?: { content?: string } }[];
+        error?: unknown;
+      };
+      if (!res.ok) {
+        return {
+          ok: false as const,
+          error: readableError(upstreamError(json) || `Groq ${res.status}`),
+        };
+      }
+      const content = json.choices?.[0]?.message?.content ?? "";
+      const entities = parseGroqEntities(content);
+      if (!entities) {
+        return { ok: false as const, error: "Groq returned an unexpected detection payload." };
+      }
+      return { ok: true as const, model: data.model, entities };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Groq detection failed";
+      return { ok: false as const, error: readableError(message) };
     } finally {
       clearTimeout(timer);
     }

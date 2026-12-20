@@ -1,6 +1,16 @@
+// Chat send pipeline.
+//
+// When anonymization is active the user sees the layers a message passes
+// through before the provider is called: read → detect (fine-tuned model) →
+// tokenize → send → scan the reply. The stages are driven from here so the UI
+// can render them like a thinking indicator.
+
 import type { Dispatch, SetStateAction } from "react";
 import type { ComposerPayload } from "@/components/composer";
-import { anonymize, restore, type Hit } from "@/lib/anonymize";
+import { restore, type Hit } from "@/lib/anonymize";
+import { configuredGroq, detectAndMask, type MaskResult } from "@/lib/detect";
+import { scanReply } from "@/lib/leak";
+import type { ChatStage } from "@/lib/stages";
 import { buildWire } from "@/lib/chat-wire";
 import { relayChat } from "@/lib/relay";
 import { useVault, type ChatAttachment, type ChatMessage, type Thread } from "@/lib/store";
@@ -18,11 +28,12 @@ type SendSession = {
   setBusy: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string>>;
   setStreamingId: Dispatch<SetStateAction<string | null>>;
+  setStages: Dispatch<SetStateAction<ChatStage[]>>;
 };
 
 export function useChatSend(session: SendSession) {
   const { thread, incognito, ephemeral, pendingMessages, autoAnonymizeUpcoming, busy } = session;
-  const { setEphemeral, setPendingMessages, setBusy, setError, setStreamingId } = session;
+  const { setEphemeral, setPendingMessages, setBusy, setError, setStreamingId, setStages } = session;
   const pushMessage = useVault((s) => s.pushMessage);
   const createThread = useVault((s) => s.createThread);
   const remember = useVault((s) => s.remember);
@@ -33,6 +44,25 @@ export function useChatSend(session: SendSession) {
   const model = useVault((s) => s.model);
   const baseUrl = useVault((s) => s.baseUrl);
   const restoreReplies = useVault((s) => s.restoreReplies);
+  const groqEnabled = useVault((s) => s.anonymizeGroqEnabled);
+  const groqKey = useVault((s) => s.anonymizeGroqKey);
+  const groqModel = useVault((s) => s.anonymizeGroqModel);
+  const groqConfig = configuredGroq(groqEnabled, groqKey, groqModel);
+  const groqReady = groqConfig !== null;
+
+  /** Detect with the local model and/or Groq, then mask. Regex is the fallback. */
+  async function maskText(
+    source: string,
+    prior: Hit[],
+    strict: boolean,
+    threshold: number,
+  ): Promise<MaskResult> {
+    return detectAndMask(source, prior, { strict, threshold, groq: groqConfig });
+  }
+
+  function patchStage(id: string, patch: Partial<ChatStage>) {
+    setStages((prev) => prev.map((stage) => (stage.id === id ? { ...stage, ...patch } : stage)));
+  }
 
   async function send(draft: ComposerPayload) {
     const state = useVault.getState();
@@ -47,30 +77,113 @@ export function useChatSend(session: SendSession) {
     const maskFiles =
       isAnonymizeActive && (state.anonymizeScope === "both" || state.anonymizeScope === "file");
 
+    setStages(
+      isAnonymizeActive
+        ? [{ id: "read", label: "Reading input", state: "run" }]
+        : [],
+    );
+
+    const chars = prompt.length + draft.attachments.reduce((sum, file) => sum + file.text.length, 0);
+    patchStage("read", {
+      state: "done",
+      detail: `${chars.toLocaleString()} chars${draft.attachments.length ? ` · ${draft.attachments.length} file${draft.attachments.length === 1 ? "" : "s"}` : ""}`,
+    });
+
     let promptMasked = prompt;
     let promptHits: Hit[] = [];
-    if (maskPrompt && prompt) {
-      const result = anonymize(prompt, state.ledger, state.strict);
-      promptMasked = result.text;
-      promptHits = result.hits.filter((h) => prompt.includes(h.value));
+    let promptEntities = 0;
+    let promptOnline = false;
+    let usedPreview = false;
+
+    // Attachments reviewed in the composer already carry stable tokens. Feed
+    // them into the prompt pass so both sides share the same token map.
+    const previewHits: Hit[] = [];
+    if (maskFiles) {
+      for (const file of draft.attachments) {
+        for (const hit of file.hits ?? []) {
+          if (previewHits.some((h) => h.token === hit.token && h.value === hit.value)) continue;
+          previewHits.push(hit);
+        }
+      }
     }
 
-    const knownHits = [...state.ledger, ...promptHits];
-    const files: ChatAttachment[] = draft.attachments.map((file) => {
+    if (isAnonymizeActive) {
+      setStages((prev) => [
+        ...prev,
+        {
+          id: "detect",
+          label: groqReady
+            ? "Scanning PII with Groq"
+            : "Scanning PII with the fine-tuned model",
+          state: "run",
+        },
+      ]);
+    }
+
+    if (maskPrompt && prompt) {
+      const outcome = await maskText(
+        prompt,
+        [...state.ledger, ...previewHits],
+        state.strict,
+        state.threshold,
+      );
+      promptMasked = outcome.text;
+      promptHits = outcome.hits.filter((h) => prompt.includes(h.value));
+      promptEntities += outcome.entities;
+      promptOnline = outcome.online;
+    }
+
+    const knownHits = [...state.ledger, ...previewHits, ...promptHits];
+    const files: ChatAttachment[] = [];
+    for (const file of draft.attachments) {
       if (!maskFiles) {
-        return { name: file.name, size: file.size, content: file.text };
+        files.push({ name: file.name, size: file.size, content: file.text });
+        continue;
       }
-      const result = anonymize(file.text, knownHits, state.strict);
-      const hits = result.hits.filter((h) => file.text.includes(h.value));
-      knownHits.push(...hits);
-      return {
+      if (file.masked !== undefined) {
+        const hits = file.hits ?? [];
+        files.push({
+          name: file.name,
+          size: file.size,
+          content: file.text,
+          masked: file.masked,
+          hits,
+        });
+        for (const hit of hits) {
+          if (knownHits.some((h) => h.token === hit.token && h.value === hit.value)) continue;
+          knownHits.push(hit);
+        }
+        promptEntities += hits.length;
+        usedPreview = true;
+        continue;
+      }
+      const outcome = await maskText(file.text, knownHits, state.strict, state.threshold);
+      const hits = outcome.hits.filter((h) => file.text.includes(h.value));
+      for (const hit of hits) {
+        if (knownHits.some((h) => h.token === hit.token && h.value === hit.value)) continue;
+        knownHits.push(hit);
+      }
+      promptEntities += outcome.entities;
+      promptOnline = promptOnline || outcome.online;
+      files.push({
         name: file.name,
         size: file.size,
         content: file.text,
-        masked: result.text,
+        masked: outcome.text,
         hits,
-      };
-    });
+      });
+    }
+
+    if (isAnonymizeActive) {
+      patchStage("detect", {
+        state: "done",
+        detail: usedPreview
+          ? `${promptEntities} ${promptEntities === 1 ? "entity" : "entities"} · reviewed preview`
+          : promptOnline
+            ? `${promptEntities} ${promptEntities === 1 ? "entity" : "entities"} found`
+            : "service offline · regex fallback",
+      });
+    }
 
     const allHits = [...promptHits, ...files.flatMap((file) => file.hits ?? [])];
     const fresh = allHits.filter(
@@ -78,6 +191,19 @@ export function useChatSend(session: SendSession) {
         !state.ledger.some((prior) => prior.token === hit.token && prior.value === hit.value) &&
         allHits.findIndex((h) => h.token === hit.token && h.value === hit.value) === index,
     );
+
+    if (isAnonymizeActive) {
+      setStages((prev) => [
+        ...prev,
+        {
+          id: "tokenize",
+          label: "Replacing values with tokens",
+          state: "done",
+          detail: `${allHits.length} ${allHits.length === 1 ? "token" : "tokens"}`,
+        },
+      ]);
+    }
+
     const seed = prompt || files[0]?.name || "";
     const userMsg: ChatMessage = {
       id: Math.random().toString(36).slice(2, 10),
@@ -128,6 +254,7 @@ export function useChatSend(session: SendSession) {
     }
 
     if (apiKey.trim().length < 8) {
+      setStages([]);
       deliverHeld({
         id: Math.random().toString(36).slice(2, 10),
         role: "assistant",
@@ -142,6 +269,24 @@ export function useChatSend(session: SendSession) {
     setBusy(true);
     let targetThreadId = activeThread?.id;
 
+    /** Attach leak report + the hits the reply actually used, for green marks. */
+    function decorateReply(raw: string, reply: ChatMessage): ChatMessage {
+      const merged = [...state.ledger, ...allHits];
+      const report = scanReply(raw, merged);
+      return {
+        ...reply,
+        hits: report.known.length ? report.known : undefined,
+        leaks: report,
+      };
+    }
+
+    if (isAnonymizeActive) {
+      setStages((prev) => [
+        ...prev,
+        { id: "send", label: `Sending to ${model}`, state: "run" },
+      ]);
+    }
+
     try {
       const response = await relayChat({
         data: {
@@ -152,10 +297,12 @@ export function useChatSend(session: SendSession) {
           messages: buildWire(history, provider),
         },
       });
+      patchStage("send", { state: "done" });
       if (!response.ok) {
         const errorBody = (await response.json().catch(() => ({}))) as {
           error?: string;
         };
+        setStages([]);
         deliverHeld({
           id: Math.random().toString(36).slice(2, 10),
           role: "assistant",
@@ -171,6 +318,7 @@ export function useChatSend(session: SendSession) {
             error?: string;
           };
           if (json.ok === false) {
+            setStages([]);
             deliverHeld({
               id: Math.random().toString(36).slice(2, 10),
               role: "assistant",
@@ -179,13 +327,29 @@ export function useChatSend(session: SendSession) {
             });
           } else {
             const raw = json.text || "";
+            const scan = scanReply(raw, [...state.ledger, ...allHits]);
+            if (isAnonymizeActive) {
+              patchStage("send", { state: "done" });
+              setStages((prev) => [
+                ...prev,
+                {
+                  id: "scan",
+                  label: "Scanning reply for private values",
+                  state: "done",
+                  detail: `${scan.known.length} protected · ${scan.invented.length} invented`,
+                },
+              ]);
+            }
             const shown = restoreReplies ? restore(raw, [...state.ledger, ...allHits]) : raw;
-            const reply: ChatMessage = {
-              id: Math.random().toString(36).slice(2, 10),
-              role: "assistant",
-              content: shown,
-              masked: raw,
-            };
+            const reply = decorateReply(
+              raw,
+              {
+                id: Math.random().toString(36).slice(2, 10),
+                role: "assistant",
+                content: shown,
+                masked: raw,
+              },
+            );
             if (incognito) {
               setEphemeral((prev) => [...prev, reply]);
             } else if (activeThread) {
@@ -196,6 +360,7 @@ export function useChatSend(session: SendSession) {
               remember(allHits);
               noteActivity();
             }
+            setStages([]);
           }
         } else {
           const streamId = Math.random().toString(36).slice(2, 10);
@@ -213,9 +378,10 @@ export function useChatSend(session: SendSession) {
             setPendingMessages([userMsg, placeholder]);
           }
           setStreamingId(streamId);
+          setStages([]);
 
           try {
-            await pumpStream({
+            const raw = await pumpStream({
               response,
               ledger: [...state.ledger, ...allHits],
               restoreReplies,
@@ -237,6 +403,18 @@ export function useChatSend(session: SendSession) {
                 }
               },
             });
+            const scan = scanReply(raw, [...state.ledger, ...allHits]);
+            const extra = {
+              hits: scan.known.length ? scan.known : undefined,
+              leaks: scan,
+            };
+            if (incognito) {
+              setEphemeral((prev) =>
+                prev.map((m) => (m.id === streamId ? { ...m, ...extra } : m)),
+              );
+            } else if (targetThreadId) {
+              updateMessage(targetThreadId, streamId, extra);
+            }
           } finally {
             setStreamingId(null);
           }
@@ -244,6 +422,7 @@ export function useChatSend(session: SendSession) {
       }
     } finally {
       setBusy(false);
+      setStages((prev) => (prev.some((s) => s.state === "run") ? [] : prev));
     }
   }
 

@@ -2,7 +2,7 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { Shell } from "@/components/shell";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "Anonymization";
+const APP_NAME = "Kryptos";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -34,7 +34,7 @@ export const Route = createRootRoute({
         <script
           dangerouslySetInnerHTML={{
             __html:
-              '(function(){try{var t=localStorage.getItem("nemo-theme");var e=document.documentElement;if(t==="light"){e.classList.remove("dark");e.classList.add("light")}else{e.classList.add("dark");e.classList.remove("light")}}catch(e){}})();',
+              '(function(){try{var t=localStorage.getItem("kryptos-theme");if(t===null){t=localStorage.getItem("nemo-theme");if(t!==null){localStorage.setItem("kryptos-theme",t);localStorage.removeItem("nemo-theme")}}var e=document.documentElement;if(t==="light"){e.classList.remove("dark");e.classList.add("light")}else{e.classList.add("dark");e.classList.remove("light")}var a=localStorage.getItem("kryptos-accent");e.dataset.accent=a==="cyan"||a==="violet"||a==="lime"?a:"lime"}catch(e){}})();',
           }}
         />
       </head>

@@ -32,8 +32,16 @@ function FlowNode({
     <div className="flex flex-col items-center text-center">
       <span
         className={`flex size-14 items-center justify-center rounded-full ${
-          emphasis ? "bg-lime text-ink shadow-[0_0_36px_rgba(200,255,0,0.12)]" : "bg-raised text-fg"
+          emphasis ? "bg-lime text-ink" : "bg-raised text-fg"
         }`}
+        style={
+          emphasis
+            ? {
+                boxShadow:
+                  "0 0 36px color-mix(in oklab, var(--color-lime) 12%, transparent)",
+              }
+            : undefined
+        }
       >
         <Icon className="size-6" strokeWidth={1.6} aria-hidden />
       </span>

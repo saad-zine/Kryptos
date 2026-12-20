@@ -1,5 +1,5 @@
 {
-  "name": "nemo-web",
+  "name": "kryptos-web",
   "version": "0.2.0",
   "private": true,
   "type": "module",
@@ -25,6 +25,7 @@
     "lucide-react": "^0.510.0",
     "motion": "^14.9.1",
     "nitro": "3.0.260610-beta",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

@@ -1,0 +1,372 @@
+{
+  "base": {
+    "handwritten": {
+      "micro": {
+        "precision": 0.5512,
+        "recall": 0.7143,
+        "f1": 0.6222
+      },
+      "macro_f1": 0.3343,
+      "per_label": {
+        "BANKACCOUNT": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 3
+        },
+        "BUILDINGNUMBER": {
+          "precision": 0.6,
+          "recall": 0.4286,
+          "f1": 0.5,
+          "support": 7
+        },
+        "CITY": {
+          "precision": 0.6429,
+          "recall": 0.6,
+          "f1": 0.6207,
+          "support": 15
+        },
+        "DATEOFBIRTH": {
+          "precision": 1.0,
+          "recall": 0.75,
+          "f1": 0.8571,
+          "support": 4
+        },
+        "EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "FIRSTNAME": {
+          "precision": 0.6207,
+          "recall": 0.9474,
+          "f1": 0.75,
+          "support": 19
+        },
+        "IBAN": {
+          "precision": 0.2,
+          "recall": 1.0,
+          "f1": 0.3333,
+          "support": 1
+        },
+        "LASTNAME": {
+          "precision": 0.619,
+          "recall": 0.7222,
+          "f1": 0.6667,
+          "support": 18
+        },
+        "ORGANIZATION": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        },
+        "PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 8
+        },
+        "SSN": {
+          "precision": 0.6667,
+          "recall": 0.4,
+          "f1": 0.5,
+          "support": 5
+        },
+        "STREET": {
+          "precision": 0.4167,
+          "recall": 0.7143,
+          "f1": 0.5263,
+          "support": 7
+        },
+        "ZIPCODE": {
+          "precision": 0.6,
+          "recall": 0.6,
+          "f1": 0.6,
+          "support": 5
+        }
+      }
+    }
+  },
+  "v2": {
+    "handwritten": {
+      "micro": {
+        "precision": 0.8611,
+        "recall": 0.949,
+        "f1": 0.9029
+      },
+      "macro_f1": 0.8788,
+      "per_label": {
+        "BANKACCOUNT": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "BUILDINGNUMBER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 7
+        },
+        "CITY": {
+          "precision": 0.6842,
+          "recall": 0.8667,
+          "f1": 0.7647,
+          "support": 15
+        },
+        "DATEOFBIRTH": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 4
+        },
+        "EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "FIRSTNAME": {
+          "precision": 0.95,
+          "recall": 1.0,
+          "f1": 0.9744,
+          "support": 19
+        },
+        "IBAN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 1
+        },
+        "LASTNAME": {
+          "precision": 0.8947,
+          "recall": 0.9444,
+          "f1": 0.9189,
+          "support": 18
+        },
+        "ORGANIZATION": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        },
+        "PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 8
+        },
+        "SSN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "STREET": {
+          "precision": 0.8571,
+          "recall": 0.8571,
+          "f1": 0.8571,
+          "support": 7
+        },
+        "ZIPCODE": {
+          "precision": 0.8333,
+          "recall": 1.0,
+          "f1": 0.9091,
+          "support": 5
+        }
+      }
+    },
+    "synthetic": {
+      "micro": {
+        "precision": 0.9967,
+        "recall": 0.9984,
+        "f1": 0.9975
+      },
+      "macro_f1": 0.9964,
+      "per_label": {
+        "BANKACCOUNT": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 216
+        },
+        "BUILDINGNUMBER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 477
+        },
+        "CITY": {
+          "precision": 0.9965,
+          "recall": 0.9976,
+          "f1": 0.997,
+          "support": 845
+        },
+        "DATEOFBIRTH": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 343
+        },
+        "EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 352
+        },
+        "FIRSTNAME": {
+          "precision": 0.9953,
+          "recall": 0.9984,
+          "f1": 0.9969,
+          "support": 1270
+        },
+        "IBAN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 157
+        },
+        "LASTNAME": {
+          "precision": 0.9971,
+          "recall": 0.999,
+          "f1": 0.9981,
+          "support": 1026
+        },
+        "ORGANIZATION": {
+          "precision": 0.9605,
+          "recall": 0.9714,
+          "f1": 0.9659,
+          "support": 175
+        },
+        "PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 608
+        },
+        "SSN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 481
+        },
+        "STREET": {
+          "precision": 0.9937,
+          "recall": 0.9979,
+          "f1": 0.9958,
+          "support": 477
+        },
+        "ZIPCODE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 270
+        }
+      }
+    },
+    "handwritten_guarded": {
+      "dropped": 0,
+      "micro": {
+        "precision": 0.8611,
+        "recall": 0.949,
+        "f1": 0.9029
+      },
+      "macro_f1": 0.8788,
+      "per_label": {
+        "BANKACCOUNT": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 3
+        },
+        "BUILDINGNUMBER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 7
+        },
+        "CITY": {
+          "precision": 0.6842,
+          "recall": 0.8667,
+          "f1": 0.7647,
+          "support": 15
+        },
+        "DATEOFBIRTH": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 4
+        },
+        "EMAIL": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "FIRSTNAME": {
+          "precision": 0.95,
+          "recall": 1.0,
+          "f1": 0.9744,
+          "support": 19
+        },
+        "IBAN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 1
+        },
+        "LASTNAME": {
+          "precision": 0.8947,
+          "recall": 0.9444,
+          "f1": 0.9189,
+          "support": 18
+        },
+        "ORGANIZATION": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0,
+          "support": 1
+        },
+        "PHONE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 8
+        },
+        "SSN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 5
+        },
+        "STREET": {
+          "precision": 0.8571,
+          "recall": 0.8571,
+          "f1": 0.8571,
+          "support": 7
+        },
+        "ZIPCODE": {
+          "precision": 0.8333,
+          "recall": 1.0,
+          "f1": 0.9091,
+          "support": 5
+        }
+      }
+    }
+  },
+  "guard_words": 102,
+  "guard_labels": [
+    "ADDRESS",
+    "CITY",
+    "COUNTY",
+    "FIRSTNAME",
+    "LASTNAME",
+    "MIDDLENAME",
+    "PERSON",
+    "SECONDARYADDRESS",
+    "STATE",
+    "STREET"
+  ]
+}

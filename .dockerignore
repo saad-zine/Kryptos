@@ -1,16 +1,30 @@
+# Version control and editor files
+.git
+.idea
+.vscode
+
+# Python / backend artefacts
 .venv
 venv/
-.env
-.env.*
 __pycache__/
 *.pyc
 *.egg-info/
 .pytest_cache
 .ruff_cache
-node_modules/
-.next/
-.vercel/
-.tanstack/
-dist/
-build/
+tests/
+training/
+docs/
+*.pdf
+*.traineddata
+
+# Node artefacts (at any depth)
+**/node_modules/
+**/.next/
+**/.tanstack/
+**/dist/
+**/build/
+
+# Environment and logs
+**/.env
+**/.env.*
 *.log

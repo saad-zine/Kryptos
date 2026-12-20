@@ -25,12 +25,21 @@ Thumbs.db
 
 # Project-specific
 data/
-tests/__pycache__/
 *.log
+.pytest_cache/
+.ruff_cache/
 .hf-cache/
-.playwright-mcp/
 .omo/
 *.traineddata
+
+# Generated documents, fixtures and browser-automation output
+*.pdf
+.playwright-mcp/
+test-results/
+playwright-report/
+blob-report/
+*.har
+coverage/
 
 # Environment / secrets
 .env
@@ -43,3 +52,8 @@ node_modules/
 out/
 .vercel
 *.tsbuildinfo
+
+# Fine-tuned checkpoints are large binaries; regenerate with training/train.py.
+training/model/
+training/model_v2/
+training/.cache/

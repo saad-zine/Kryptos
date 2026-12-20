@@ -38,7 +38,7 @@ function normalize(text: string): string {
  * Render inline markdown (`code`, **bold**, *italic*, ~~strike~~) as elements.
  * `key` seeds the child keys so nested tokens stay unique per parent.
  */
-export function renderInline(text: string, key = "i"): ReactNode[] {
+export function renderInline(text: string, key = "i", highlight: string[] = []): ReactNode[] {
   const source = normalize(text);
   const parts: ReactNode[] = [];
   let last = 0;
@@ -46,7 +46,7 @@ export function renderInline(text: string, key = "i"): ReactNode[] {
   for (const match of source.matchAll(INLINE_RE)) {
     const token = match[0];
     const at = match.index ?? 0;
-    if (at > last) parts.push(source.slice(last, at));
+    if (at > last) parts.push(...mark(source.slice(last, at), `${key}-${index++}`, highlight));
     const k = `${key}-${index++}`;
     if (token.startsWith("`")) {
       parts.push(
@@ -57,25 +57,56 @@ export function renderInline(text: string, key = "i"): ReactNode[] {
     } else if (token.startsWith("**") || token.startsWith("__")) {
       parts.push(
         <strong key={k} className="font-semibold">
-          {renderInline(token.slice(2, -2), k)}
+          {renderInline(token.slice(2, -2), k, highlight)}
         </strong>,
       );
     } else if (token.startsWith("~~")) {
       parts.push(
         <del key={k} className="opacity-70">
-          {renderInline(token.slice(2, -2), k)}
+          {renderInline(token.slice(2, -2), k, highlight)}
         </del>,
       );
     } else {
-      parts.push(<em key={k}>{renderInline(token.slice(1, -1), k)}</em>);
+      parts.push(<em key={k}>{renderInline(token.slice(1, -1), k, highlight)}</em>);
     }
     last = at + token.length;
   }
-  if (last < source.length) parts.push(source.slice(last));
+  if (last < source.length) parts.push(...mark(source.slice(last), `${key}-end`, highlight));
   return parts;
 }
 
+/** Wrap occurrences of protected terms in a green mark. */
+function mark(text: string, key: string, terms: string[]): ReactNode[] {
+  if (!text) return [];
+  if (terms.length === 0) return [text];
+  const pattern = new RegExp(
+    `(${[...terms].sort((a, b) => b.length - a.length).map(escapeRe).filter(Boolean).join("|")})`,
+    "g",
+  );
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    const at = match.index ?? 0;
+    if (at > last) out.push(text.slice(last, at));
+    out.push(
+      <mark
+        key={`${key}-${at}`}
+        className="rounded bg-lime/15 px-0.5 text-lime ring-1 ring-lime/30"
+      >
+        {match[0]}
+      </mark>,
+    );
+    last = at + match[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function escapeRe(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /** Render inline markdown only, for contexts that do not support block layout. */
-export function renderInlineMarkdown(text: string): ReactNode[] {
-  return renderInline(text);
+export function renderInlineMarkdown(text: string, highlight: string[] = []): ReactNode[] {
+  return renderInline(text, "i", highlight);
 }

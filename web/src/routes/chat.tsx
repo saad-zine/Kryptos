@@ -7,6 +7,7 @@ import { ChatThread } from "@/components/chat/chat-thread";
 import { KryptosEmpty } from "@/components/chat/kryptos-empty";
 import { useChatSend } from "@/components/chat/use-chat-send";
 import { takeDraft } from "@/lib/draft";
+import type { ChatStage } from "@/lib/stages";
 import { useVault, type ChatMessage } from "@/lib/store";
 
 export const Route = createFileRoute("/chat")({ component: Relay });
@@ -25,6 +26,7 @@ function Relay() {
   const [incognito, setIncognito] = useState(false);
   const [ephemeral, setEphemeral] = useState<ChatMessage[]>([]);
   const [streamingId, setStreamingId] = useState<string | null>(null);
+  const [stages, setStages] = useState<ChatStage[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const thread = activeId ? threads.find((t) => t.id === activeId) : undefined;
@@ -51,6 +53,7 @@ function Relay() {
     setBusy,
     setError,
     setStreamingId,
+    setStages,
   });
 
   function resend(message: ChatMessage) {
@@ -60,6 +63,9 @@ function Relay() {
       name: file.name,
       size: file.size,
       text: file.content,
+      ...(file.masked !== undefined
+        ? { masked: file.masked, hits: file.hits ?? [], preview: "ready" as const }
+        : {}),
     }));
     const anonymize =
       Boolean(message.hits?.length) ||
@@ -130,6 +136,7 @@ function Relay() {
                 busy={busy}
                 reveal={reveal}
                 streamingId={streamingId}
+                stages={stages}
                 model={model}
                 isFresh={fresh}
                 onResend={resend}

@@ -6,6 +6,7 @@ import {
   MarkAccount,
   MarkBlur,
   MarkBoard,
+  MarkHistory,
   MarkHome,
   MarkIncognito,
   MarkKey,
@@ -24,6 +25,7 @@ import { FullAccessModal } from "@/components/full-access-modal";
 const NAV_ICONS: Record<NavKey, typeof MarkBoard> = {
   dashboard: MarkBoard,
   anonymize: MarkIncognito,
+  history: MarkHistory,
   blur: MarkBlur,
   docs: MarkNotes,
   settings: MarkKey,

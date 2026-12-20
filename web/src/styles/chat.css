@@ -62,3 +62,34 @@
     opacity: 0.6;
   }
 }
+
+/* Anonymization pipeline trace: spinner per running stage, soft pulse on its label. */
+.t-stage-spin {
+  animation: stage-spin 0.7s linear infinite;
+}
+
+@keyframes stage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.t-stage-pulse {
+  animation: stage-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes stage-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-stage-spin,
+  .t-stage-pulse {
+    animation: none;
+  }
+}

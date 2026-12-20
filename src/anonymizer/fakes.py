@@ -90,6 +90,7 @@ FAKE_PROVIDERS: dict[str, Provider] = {
         _shape(fake, original) if original else _digits(10)(fake, "")
     ),
     "AMOUNT": lambda fake, original: str(fake.random_number(digits=4)),
+    "MONEY": lambda fake, original: f"{fake.random_number(digits=4)} {fake.currency_code()}",
     "CURRENCY": lambda fake, original: fake.currency_code(),
     "CURRENCYCODE": lambda fake, original: fake.currency_code(),
     "CURRENCYNAME": lambda fake, original: fake.currency_name(),

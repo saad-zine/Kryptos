@@ -1,0 +1,1189 @@
+{
+  "runs": 3,
+  "rows": [
+    {
+      "fixture": "cv-richard-sanchez",
+      "engine": "rapidocr",
+      "ms": 2771.4,
+      "ocr_lines": 71,
+      "cer": 0.046,
+      "field_recall": 1.0,
+      "fields_found": 12,
+      "fields_total": 12,
+      "matches": [
+        {
+          "gt": "RICHARD SANCHEZ",
+          "match": "RICHARD SANCHEZ",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "MARKETING MANAGER",
+          "match": "MARKETING MANAGER",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "CONTACT",
+          "match": "CONTACT",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "+123-456-7890",
+          "match": "+123-456-7890",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "hello@reallygreatsite.com",
+          "match": "hello@reallygreatsite.com",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "123 Anywhere St., Any City",
+          "match": "123 Anywhere St., Any City",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "www.reallygreatsite.com",
+          "match": "www.reallygreatsite.com",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "EDUCATION",
+          "match": "EDUCATION",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "2029 - 2030",
+          "match": "2029-2030",
+          "ratio": 0.9,
+          "cer": 0.182
+        },
+        {
+          "gt": "WARDIERE UNIVERSITY",
+          "match": "WARDIERE UNIVERSITY",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Master of Business Management",
+          "match": "• Master of Business",
+          "ratio": 0.766,
+          "cer": 0.379
+        },
+        {
+          "gt": "2025 - 2029",
+          "match": "2025-2029",
+          "ratio": 0.9,
+          "cer": 0.182
+        },
+        {
+          "gt": "Bachelor of Business",
+          "match": "• Bachelor of Business",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "GPA: 3.8 / 4.0",
+          "match": "• GPA:3.8/4.0",
+          "ratio": 0.88,
+          "cer": 0.214
+        },
+        {
+          "gt": "SKILLS",
+          "match": "SKILLS",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Project Management",
+          "match": "Proect Mment.",
+          "ratio": 0.774,
+          "cer": 0.389
+        },
+        {
+          "gt": "Public Relations",
+          "match": " Public Relations",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Teamwork",
+          "match": "• Teamwork",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Time Management",
+          "match": "• Time Management",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Leadership",
+          "match": "• Leadership",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Effective Communication",
+          "match": "Effective Communication",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Critical Thinking",
+          "match": "• Critical Thinking",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "LANGUAGES",
+          "match": "LANGUAGES",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "English (Fluent)",
+          "match": "English (Fluent)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "French (Fluent)",
+          "match": "French (Fluent)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "German (Basics)",
+          "match": "German (Basics)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Spanish (Intermediate)",
+          "match": "• Spanish (intermediate)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "WORK EXPERIENCE",
+          "match": "WORK EXPERIENCE",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Borcelle Studio",
+          "match": "Borcelle Studio",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Marketing Manager & Specialist",
+          "match": "Marketing Manager & Specialist",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "2030 - PRESENT",
+          "match": "2030-PRESENT",
+          "ratio": 0.923,
+          "cer": 0.143
+        },
+        {
+          "gt": "Fauget Studio",
+          "match": "Fauget Studio",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Studio Shodwe",
+          "match": "Studio Shodwe",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "REFERENCE",
+          "match": "REFERENCE",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Estelle Darcy",
+          "match": "Estelle Darcy",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Wardiere Inc. / CTO",
+          "match": "Wardiere Inc. / CTO",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Harper Richard",
+          "match": "Harper Richard",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Wardiere Inc. / CEO",
+          "match": "Wardiere Inc. / CEO",
+          "ratio": 1.0,
+          "cer": 0.0
+        }
+      ],
+      "fields": [
+        {
+          "label": "PERSON",
+          "text": "RICHARD SANCHEZ",
+          "found": true,
+          "match": "RICHARD SANCHEZ",
+          "ratio": 1.0
+        },
+        {
+          "label": "PHONE",
+          "text": "+123-456-7890",
+          "found": true,
+          "match": "+123-456-7890",
+          "ratio": 1.0
+        },
+        {
+          "label": "EMAIL",
+          "text": "hello@reallygreatsite.com",
+          "found": true,
+          "match": "hello@reallygreatsite.com",
+          "ratio": 1.0
+        },
+        {
+          "label": "ADDRESS",
+          "text": "123 Anywhere St., Any City",
+          "found": true,
+          "match": "123 Anywhere St., Any City",
+          "ratio": 1.0
+        },
+        {
+          "label": "URL",
+          "text": "www.reallygreatsite.com",
+          "found": true,
+          "match": "www.reallygreatsite.com",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "WARDIERE UNIVERSITY",
+          "found": true,
+          "match": "WARDIERE UNIVERSITY",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Borcelle Studio",
+          "found": true,
+          "match": "Borcelle Studio",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Fauget Studio",
+          "found": true,
+          "match": "Fauget Studio",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Studio Shodwe",
+          "found": true,
+          "match": "Studio Shodwe",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Wardiere Inc.",
+          "found": true,
+          "match": "Wardiere Inc. / CTO",
+          "ratio": 0.812
+        },
+        {
+          "label": "PERSON",
+          "text": "Estelle Darcy",
+          "found": true,
+          "match": "Estelle Darcy",
+          "ratio": 1.0
+        },
+        {
+          "label": "PERSON",
+          "text": "Harper Richard",
+          "found": true,
+          "match": "Harper Richard",
+          "ratio": 1.0
+        }
+      ]
+    },
+    {
+      "fixture": "cv-richard-sanchez",
+      "engine": "tesseract",
+      "ms": 381,
+      "ocr_lines": 7,
+      "cer": 0.874,
+      "field_recall": 0.083,
+      "fields_found": 1,
+      "fields_total": 12,
+      "matches": [
+        {
+          "gt": "RICHARD SANCHEZ",
+          "match": "RICHARD SANCHEZ",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "MARKETING MANAGER",
+          "match": "MARKETING MANAGER",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "CONTACT",
+          "match": "contact PRoFiLE",
+          "ratio": 0.636,
+          "cer": 1.143
+        },
+        {
+          "gt": "+123-456-7890",
+          "match": "",
+          "ratio": 0.0,
+          "cer": 1.0
+        },
+        {
+          "gt": "hello@reallygreatsite.com",
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.318,
+          "cer": 0.76
+        },
+        {
+          "gt": "123 Anywhere St., Any City",
+          "match": "SKILLS : span es mes nc",
+          "ratio": 0.327,
+          "cer": 0.923
+        },
+        {
+          "gt": "www.reallygreatsite.com",
+          "match": "WORK EXPERIENCE",
+          "ratio": 0.316,
+          "cer": 0.739
+        },
+        {
+          "gt": "EDUCATION",
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.552,
+          "cer": 1.333
+        },
+        {
+          "gt": "2029 - 2030",
+          "match": "SKILLS : span es mes nc",
+          "ratio": 0.118,
+          "cer": 1.909
+        },
+        {
+          "gt": "WARDIERE UNIVERSITY",
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.368,
+          "cer": 0.789
+        },
+        {
+          "gt": "Master of Business Management",
+          "match": "MARKETING MANAGER",
+          "ratio": 0.522,
+          "cer": 0.586
+        },
+        {
+          "gt": "2025 - 2029",
+          "match": "SKILLS : span es mes nc",
+          "ratio": 0.118,
+          "cer": 1.909
+        },
+        {
+          "gt": "Bachelor of Business",
+          "match": "contact PRoFiLE",
+          "ratio": 0.4,
+          "cer": 0.8
+        },
+        {
+          "gt": "GPA: 3.8 / 4.0",
+          "match": "SKILLS : span es mes nc",
+          "ratio": 0.27,
+          "cer": 1.357
+        },
+        {
+          "gt": "SKILLS",
+          "match": "SKILLS : span es mes nc",
+          "ratio": 0.414,
+          "cer": 2.833
+        },
+        {
+          "gt": "Project Management",
+          "match": "MARKETING MANAGER",
+          "ratio": 0.571,
+          "cer": 0.667
+        },
+        {
+          "gt": "Public Relations",
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.389,
+          "cer": 1.0
+        },
+        {
+          "gt": "Teamwork",
+          "match": "WORK EXPERIENCE",
+          "ratio": 0.348,
+          "cer": 1.75
+        },
+        {
+          "gt": "Time Management",
+          "match": "MARKETING MANAGER",
+          "ratio": 0.562,
+          "cer": 0.733
+        },
+        {
+          "gt": "Leadership",
+          "match": "WORK EXPERIENCE",
+          "ratio": 0.32,
+          "cer": 1.2
+        },
+        {
+          "gt": "Effective Communication",
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.419,
+          "cer": 0.783
+        },
+        {
+          "gt": "Critical Thinking",
+          "match": "RICHARD SANCHEZ",
+          "ratio": 0.375,
+          "cer": 0.765
+        },
+        {
+          "gt": "LANGUAGES",
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.5,
+          "cer": 1.333
+        },
+        {
+          "gt": "English (Fluent)",
+          "match": "MARKETING MANAGER",
+          "ratio": 0.323,
+          "cer": 1.071
+        },
+        {
+          "gt": "French (Fluent)",
+          "match": "RICHARD SANCHEZ",
+          "ratio": 0.357,
+          "cer": 1.0
+        },
+        {
+          "gt": "German (Basics)",
+          "match": "RICHARD SANCHEZ",
+          "ratio": 0.286,
+          "cer": 0.923
+        },
+        {
+          "gt": "Spanish (Intermediate)",
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.45,
+          "cer": 0.75
+        },
+        {
+          "gt": "WORK EXPERIENCE",
+          "match": "WORK EXPERIENCE",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Borcelle Studio",
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.286,
+          "cer": 1.133
+        },
+        {
+          "gt": "Marketing Manager & Specialist",
+          "match": "MARKETING MANAGER",
+          "ratio": 0.756,
+          "cer": 0.393
+        },
+        {
+          "gt": "2030 - PRESENT",
+          "match": "SKILLS : span es mes nc",
+          "ratio": 0.378,
+          "cer": 1.143
+        },
+        {
+          "gt": "Fauget Studio",
+          "match": "contact PRoFiLE",
+          "ratio": 0.286,
+          "cer": 0.923
+        },
+        {
+          "gt": "Studio Shodwe",
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.364,
+          "cer": 1.154
+        },
+        {
+          "gt": "REFERENCE",
+          "match": "WORK EXPERIENCE",
+          "ratio": 0.667,
+          "cer": 0.778
+        },
+        {
+          "gt": "Estelle Darcy",
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.375,
+          "cer": 1.154
+        },
+        {
+          "gt": "Wardiere Inc. / CTO",
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.368,
+          "cer": 0.842
+        },
+        {
+          "gt": "Harper Richard",
+          "match": "RICHARD SANCHEZ",
+          "ratio": 0.483,
+          "cer": 0.857
+        },
+        {
+          "gt": "Wardiere Inc. / CEO",
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.421,
+          "cer": 0.789
+        }
+      ],
+      "fields": [
+        {
+          "label": "PERSON",
+          "text": "RICHARD SANCHEZ",
+          "found": true,
+          "match": "RICHARD SANCHEZ",
+          "ratio": 1.0
+        },
+        {
+          "label": "PHONE",
+          "text": "+123-456-7890",
+          "found": false,
+          "match": "",
+          "ratio": 0.0
+        },
+        {
+          "label": "EMAIL",
+          "text": "hello@reallygreatsite.com",
+          "found": false,
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.318
+        },
+        {
+          "label": "ADDRESS",
+          "text": "123 Anywhere St., Any City",
+          "found": false,
+          "match": "SKILLS : span es mes nc",
+          "ratio": 0.327
+        },
+        {
+          "label": "URL",
+          "text": "www.reallygreatsite.com",
+          "found": false,
+          "match": "WORK EXPERIENCE",
+          "ratio": 0.316
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "WARDIERE UNIVERSITY",
+          "found": false,
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.368
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Borcelle Studio",
+          "found": false,
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.286
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Fauget Studio",
+          "found": false,
+          "match": "contact PRoFiLE",
+          "ratio": 0.286
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Studio Shodwe",
+          "found": false,
+          "match": "eoucaTion Norerelmee",
+          "ratio": 0.364
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Wardiere Inc.",
+          "found": false,
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.438
+        },
+        {
+          "label": "PERSON",
+          "text": "Estelle Darcy",
+          "found": false,
+          "match": "LanouAcEs RereRence",
+          "ratio": 0.375
+        },
+        {
+          "label": "PERSON",
+          "text": "Harper Richard",
+          "found": false,
+          "match": "RICHARD SANCHEZ",
+          "ratio": 0.483
+        }
+      ]
+    },
+    {
+      "fixture": "cv-richard-sanchez",
+      "engine": "rapidocr-upscaled",
+      "ms": 3590.3,
+      "ocr_lines": 72,
+      "cer": 0.034,
+      "field_recall": 1.0,
+      "fields_found": 12,
+      "fields_total": 12,
+      "matches": [
+        {
+          "gt": "RICHARD SANCHEZ",
+          "match": "RICHARD SANCHEZ",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "MARKETING MANAGER",
+          "match": "MARKETINGMANAGER",
+          "ratio": 0.97,
+          "cer": 0.059
+        },
+        {
+          "gt": "CONTACT",
+          "match": "CONTACT",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "+123-456-7890",
+          "match": "+123-456-7890",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "hello@reallygreatsite.com",
+          "match": "hello@reallygreatsite.com",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "123 Anywhere St., Any City",
+          "match": "123 Anywbere St., Any City",
+          "ratio": 0.962,
+          "cer": 0.038
+        },
+        {
+          "gt": "www.reallygreatsite.com",
+          "match": "www.reallygreatsite.com",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "EDUCATION",
+          "match": "EDUCATION",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "2029 - 2030",
+          "match": "2029-2030",
+          "ratio": 0.9,
+          "cer": 0.182
+        },
+        {
+          "gt": "WARDIERE UNIVERSITY",
+          "match": "WARDIERE UNIVERSITY",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Master of Business Management",
+          "match": "• Master of Business",
+          "ratio": 0.766,
+          "cer": 0.379
+        },
+        {
+          "gt": "2025 - 2029",
+          "match": "2025-2029",
+          "ratio": 0.9,
+          "cer": 0.182
+        },
+        {
+          "gt": "Bachelor of Business",
+          "match": "• Bachelor of Business",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "GPA: 3.8 / 4.0",
+          "match": "• GPA: 3.8/ 4.0",
+          "ratio": 0.963,
+          "cer": 0.071
+        },
+        {
+          "gt": "SKILLS",
+          "match": "SKILLS",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Project Management",
+          "match": "• Project Management",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Public Relations",
+          "match": "• Public Relations",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Teamwork",
+          "match": "• Teamwork",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Time Management",
+          "match": "• Time Management",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Leadership",
+          "match": "• Leadership",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Effective Communication",
+          "match": "• Effective Communication",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Critical Thinking",
+          "match": "• Critical Thinking",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "LANGUAGES",
+          "match": "LANGUAGES",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "English (Fluent)",
+          "match": "English (Fluent)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "French (Fluent)",
+          "match": "French (Fluent)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "German (Basics)",
+          "match": "German (Basics)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Spanish (Intermediate)",
+          "match": "Spanish (intermediate)",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "WORK EXPERIENCE",
+          "match": "WORK EXPERIENCE",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Borcelle Studio",
+          "match": "Borcelle Studio",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Marketing Manager & Specialist",
+          "match": "Marketing Manager & Specialist",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "2030 - PRESENT",
+          "match": "2030-PRESENT",
+          "ratio": 0.923,
+          "cer": 0.143
+        },
+        {
+          "gt": "Fauget Studio",
+          "match": "Fauget Studio",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Studio Shodwe",
+          "match": "Studio Shodwe",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "REFERENCE",
+          "match": "REFERENCE",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Estelle Darcy",
+          "match": "Estelle Darcy",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Wardiere Inc. / CTO",
+          "match": "Wardiere Inc. / CTO",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Harper Richard",
+          "match": "Harper Richard",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Wardiere Inc. / CEO",
+          "match": "Wardiere Inc. / CEO",
+          "ratio": 1.0,
+          "cer": 0.0
+        }
+      ],
+      "fields": [
+        {
+          "label": "PERSON",
+          "text": "RICHARD SANCHEZ",
+          "found": true,
+          "match": "RICHARD SANCHEZ",
+          "ratio": 1.0
+        },
+        {
+          "label": "PHONE",
+          "text": "+123-456-7890",
+          "found": true,
+          "match": "+123-456-7890",
+          "ratio": 1.0
+        },
+        {
+          "label": "EMAIL",
+          "text": "hello@reallygreatsite.com",
+          "found": true,
+          "match": "hello@reallygreatsite.com",
+          "ratio": 1.0
+        },
+        {
+          "label": "ADDRESS",
+          "text": "123 Anywhere St., Any City",
+          "found": true,
+          "match": "123 Anywbere St., Any City",
+          "ratio": 0.962
+        },
+        {
+          "label": "URL",
+          "text": "www.reallygreatsite.com",
+          "found": true,
+          "match": "www.reallygreatsite.com",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "WARDIERE UNIVERSITY",
+          "found": true,
+          "match": "WARDIERE UNIVERSITY",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Borcelle Studio",
+          "found": true,
+          "match": "Borcelle Studio",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Fauget Studio",
+          "found": true,
+          "match": "Fauget Studio",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Studio Shodwe",
+          "found": true,
+          "match": "Studio Shodwe",
+          "ratio": 1.0
+        },
+        {
+          "label": "ORGANIZATION",
+          "text": "Wardiere Inc.",
+          "found": true,
+          "match": "Wardiere Inc. / CTO",
+          "ratio": 0.812
+        },
+        {
+          "label": "PERSON",
+          "text": "Estelle Darcy",
+          "found": true,
+          "match": "Estelle Darcy",
+          "ratio": 1.0
+        },
+        {
+          "label": "PERSON",
+          "text": "Harper Richard",
+          "found": true,
+          "match": "Harper Richard",
+          "ratio": 1.0
+        }
+      ]
+    },
+    {
+      "fixture": "nemo_test_maroc-p1",
+      "engine": "rapidocr",
+      "ms": 3547.8,
+      "ocr_lines": 15,
+      "cer": 0.0,
+      "field_recall": 1.0,
+      "fields_found": 0,
+      "fields_total": 0,
+      "matches": [
+        {
+          "gt": "Dossier de test 1 - documents anonymes",
+          "match": "Dossier de test 1 - documents anonymes",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Objet : demande de rendez-vous",
+          "match": "Objet : demande de rendez-vous",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Bonjour, je m'appelle Latifa Sebti et je vous contacte au +212 6-86-23-21-36. Je réside à",
+          "match": "Bonjour, je m'appelle Latifa Sebti et je vous contacte au +212 6-86-23-21-36. Je réside à",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Marrakech au Boulevard Mohammed V n° 66. Merci de me répondre sur",
+          "match": "Marrakech au Boulevard Mohammed V n° 66. Merci de me répondre sur",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "latifa.sebti95@menara.ma.",
+          "match": "latifa.sebti95@menara.ma.",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Dossier de test 2 - documents anonymes",
+          "match": "Dossier de test 2 - documents anonymes",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Pour le virement, merci d'utiliser le RIB 190119462764463286270934 au nom de Amine Ait Ali.",
+          "match": "Pour le virement, merci d'utiliser le RIB 190119462764463286270934 au nom de Amine Ait Ali.",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "salam, ana smiti Nadia mn Agadir, waxa tqder t3eyeT 3lia 3la 05.29.01.57.71?",
+          "match": "salam, ana smiti Nadia mn Agadir, waxa tqder t3eyeT 3lia 3la 05.29.01.57.71?",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Dossier de test 3 - documents anonymes",
+          "match": "Dossier de test 3 - documents anonymes",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "salam, ana smiti Anas mn Salé, waxa tqder t3eyeT 3lia 3la 07.86.58.21.46?",
+          "match": "salam, ana smiti Anas mn Salé, waxa tqder t3eyeT 3lia 3la 07.86.58.21.46?",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "CURRICULUM VITAE",
+          "match": "CURRICULUM VITAE",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Latifa Fassi",
+          "match": "Latifa Fassi",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Adresse : 178, Avenue des FAR, 24742 El Jadida",
+          "match": "Adresse : 178, Avenue des FAR, 24742 El Jadida",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Tél : +212 6-66-42-41-55 | Email : latifa.fassi49@outlook.com",
+          "match": "Tél : +212 6-66-42-41-55 |Email : latifa.fassi49@outlook.com",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Né(e) le : 08/11/1961",
+          "match": "Né(e) le : 08/11/1961",
+          "ratio": 1.0,
+          "cer": 0.0
+        }
+      ],
+      "fields": []
+    },
+    {
+      "fixture": "nemo_test_maroc-p1",
+      "engine": "tesseract",
+      "ms": 1499,
+      "ocr_lines": 15,
+      "cer": 0.014,
+      "field_recall": 1.0,
+      "fields_found": 0,
+      "fields_total": 0,
+      "matches": [
+        {
+          "gt": "Dossier de test 1 - documents anonymes",
+          "match": "Dossier de test 1 - documents anonymes",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Objet : demande de rendez-vous",
+          "match": "Objet : demande de rendez-vous",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Bonjour, je m'appelle Latifa Sebti et je vous contacte au +212 6-86-23-21-36. Je réside à",
+          "match": "Bonjour, je m'appelle Latifa Sebti et je vous contacte au +212 6-86-23-21-36. Je rÃ©side a",
+          "ratio": 0.983,
+          "cer": 0.022
+        },
+        {
+          "gt": "Marrakech au Boulevard Mohammed V n° 66. Merci de me répondre sur",
+          "match": "Marrakech au Boulevard Mohammed V nÂ° 66. Merci de me rÃ©pondre sur",
+          "ratio": 0.969,
+          "cer": 0.047
+        },
+        {
+          "gt": "latifa.sebti95@menara.ma.",
+          "match": "latifa.sebti95@menara.ma.",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Dossier de test 2 - documents anonymes",
+          "match": "Dossier de test 2 - documents anonymes",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Pour le virement, merci d'utiliser le RIB 190119462764463286270934 au nom de Amine Ait Ali.",
+          "match": "Pour le virement, merci d'utiliser le RIB 190119462764463286270934 au nom de Amine Ait Ali.",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "salam, ana smiti Nadia mn Agadir, waxa tqder t3eyeT 3lia 3la 05.29.01.57.71?",
+          "match": "salam, ana smiti Nadia mn Agadir, waxa tqder t3eyeT 3lia 3la 05.29.01.57.71?",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Dossier de test 3 - documents anonymes",
+          "match": "Dossier de test 3 - documents anonymes",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "salam, ana smiti Anas mn Salé, waxa tqder t3eyeT 3lia 3la 07.86.58.21.46?",
+          "match": "salam, ana smiti Anas mn SalÃ©, waxa tqder t3eyeT 3lia 3la 07.86.58.21.46?",
+          "ratio": 0.979,
+          "cer": 0.028
+        },
+        {
+          "gt": "CURRICULUM VITAE",
+          "match": "CURRICULUM VITAE",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Latifa Fassi",
+          "match": "Latifa Fassi",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Adresse : 178, Avenue des FAR, 24742 El Jadida",
+          "match": "Adresse : 178, Avenue des FAR, 24742 El Jadida",
+          "ratio": 1.0,
+          "cer": 0.0
+        },
+        {
+          "gt": "Tél : +212 6-66-42-41-55 | Email : latifa.fassi49@outlook.com",
+          "match": "TÃ©l : +212 6-66-42-41-55 | Email : latifa.fassi49@outlook.com",
+          "ratio": 0.975,
+          "cer": 0.034
+        },
+        {
+          "gt": "Né(e) le : 08/11/1961",
+          "match": "NÃ©(e) le : 08/11/1961",
+          "ratio": 0.95,
+          "cer": 0.05
+        }
+      ],
+      "fields": []
+    }
+  ]
+}

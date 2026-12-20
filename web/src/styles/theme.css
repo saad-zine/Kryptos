@@ -10,6 +10,7 @@
   --color-muted: #8d8d8d;
   --color-muted-foreground: #8d8d8d;
   --color-faint: #5a5a5a;
+  /* Theme accent. The token keeps its historic `lime` name because utilities reference it. */
   --color-lime: #c8ff00;
   --color-ink: #101910;
   --color-danger: #e06a5c;
@@ -28,6 +29,72 @@
   color-scheme: dark;
   --bubble-received: #3b3b3d;
   --bubble-received-foreground: #ffffff;
+}
+
+.dark[data-accent="cyan"] {
+  --color-lime: #5fe7ff;
+  --color-ink: #06191f;
+}
+
+.dark[data-accent="violet"] {
+  --color-lime: #b79cff;
+  --color-ink: #160f2a;
+}
+
+/* Theme picker cards: each preview stays dark because it advertises a dark palette. */
+.theme-card {
+  --card-accent: #c8ff00;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: var(--color-surface);
+  text-align: left;
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+.theme-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in oklab, var(--card-accent) 50%, var(--color-line));
+}
+
+.theme-card[data-selected="true"] {
+  border-color: var(--card-accent);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--card-accent) 35%, transparent),
+    0 18px 42px -26px color-mix(in oklab, var(--card-accent) 75%, transparent);
+}
+
+.theme-card:has(input:focus-visible) {
+  outline: 2px solid var(--card-accent);
+  outline-offset: 3px;
+}
+
+.theme-card-preview {
+  background:
+    radial-gradient(
+      120% 100% at 0% 0%,
+      color-mix(in oklab, var(--card-accent) 16%, transparent),
+      transparent 58%
+    ),
+    radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.07) 1px, transparent 0) 0 0 / 10px
+      10px,
+    #090909;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-card {
+    transition: none;
+  }
+
+  .theme-card:hover {
+    transform: none;
+  }
 }
 
 .light {
@@ -77,7 +144,7 @@
 
   /* Whole-app scale. Viewport-height layouts divide by it (see .h-app) so they still fit. */
   :root {
-    --ui-zoom: 1;
+    --ui-zoom: 1.1;
   }
 
   html {

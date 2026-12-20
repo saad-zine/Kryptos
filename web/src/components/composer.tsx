@@ -1,17 +1,31 @@
 import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnonymizedPreview } from "@/components/composer/anonymized-preview";
 import { AttachmentList } from "@/components/composer/attachment-list";
 import { AttachmentPanel, AttachmentPicker } from "@/components/composer/attachment-picker";
 import { ModelPicker } from "@/components/composer/model-picker";
 import { PageDropOverlay } from "@/components/composer/page-drop-overlay";
 import { pastedImages } from "@/components/composer/paste";
 import { MarkIncognito } from "@/components/marks";
+import { applySelection, type Hit } from "@/lib/anonymize";
+import { configuredGroq, detectAndMask } from "@/lib/detect";
 import { queueDraft } from "@/lib/draft";
 import { extractText, readable } from "@/lib/files";
-import { ocrStageLabel } from "@/lib/ocr";
+import { isImageFile, ocrStageLabel } from "@/lib/ocr";
 import { eventMatchesShortcut, prettyShortcut } from "@/lib/shortcuts";
 import { useVault, type Attachment } from "@/lib/store";
+
+function withDisabled(file: Attachment, disabled: string[]): Attachment {
+  const allHits = file.allHits ?? [];
+  const off = new Set(disabled);
+  return {
+    ...file,
+    disabled,
+    hits: allHits.filter((hit) => !off.has(hit.token)),
+    masked: applySelection(file.allMasked ?? file.text, allHits, disabled),
+  };
+}
 
 export type ComposerPayload = {
   text: string;
@@ -37,6 +51,7 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
   const strict = useVault((s) => s.strict);
   const setStrict = useVault((s) => s.setStrict);
   const shortcut = useVault((s) => s.anonymizeShortcut);
+  const anonymizeScope = useVault((s) => s.anonymizeScope);
   const navigate = useNavigate();
 
   const vaultAutoAnonymize = useVault((s) => {
@@ -45,10 +60,197 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
   });
 
   const isAutoAnonymize = conversationAutoAnonymize ?? vaultAutoAnonymize;
+  const masking = anonymize || isAutoAnonymize;
+  const previewFiles = masking && (anonymizeScope === "both" || anonymizeScope === "file");
+  const attachmentsRef = useRef<Attachment[]>([]);
+  attachmentsRef.current = attachments;
+  const scanQueueRef = useRef<{ id: string; text: string }[]>([]);
+  const queuedScanRef = useRef(new Set<string>());
+  const scanningRef = useRef(new Set<string>());
+  const drainRunningRef = useRef(false);
+  const previewHitsRef = useRef(new Map<string, Hit[]>());
+  const previewActiveRef = useRef(previewFiles);
+  previewActiveRef.current = previewFiles;
 
   useEffect(() => {
     setAnonymize(isAutoAnonymize);
   }, [isAutoAnonymize]);
+
+  /** Ledger plus every file's hits, so tokens stay unique across attachments. */
+  const collectPriorHits = useCallback(() => {
+    const prior: Hit[] = [...useVault.getState().ledger];
+    const seen = new Set(prior.map((hit) => `${hit.token}\u0000${hit.value}`));
+    const add = (hits: Hit[] | undefined) => {
+      for (const hit of hits ?? []) {
+        const key = `${hit.token}\u0000${hit.value}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        prior.push(hit);
+      }
+    };
+    for (const file of attachmentsRef.current) add(file.allHits);
+    for (const hits of previewHitsRef.current.values()) add(hits);
+    return prior;
+  }, []);
+
+  const scanAttachment = useCallback(
+    async (id: string, text: string, prior: Hit[]): Promise<Hit[] | null> => {
+      if (scanningRef.current.has(id)) return null;
+      scanningRef.current.add(id);
+      setAttachments((prev) =>
+        prev.map((file) =>
+          file.id === id
+            ? {
+                ...file,
+                preview: "scanning",
+                previewError: undefined,
+                ...(file.imageFile && file.blurFaces === undefined ? { blurFaces: true } : {}),
+              }
+            : file,
+        ),
+      );
+      try {
+        const state = useVault.getState();
+        const outcome = await detectAndMask(text, prior, {
+          strict: state.strict,
+          threshold: state.threshold,
+          groq: configuredGroq(
+            state.anonymizeGroqEnabled,
+            state.anonymizeGroqKey,
+            state.anonymizeGroqModel,
+          ),
+        });
+        if (!previewActiveRef.current) return null;
+        setAttachments((prev) =>
+          prev.map((file) =>
+            file.id === id
+              ? {
+                  ...file,
+                  preview: "ready" as const,
+                  previewError: undefined,
+                  allMasked: outcome.text,
+                  allHits: outcome.hits,
+                  disabled: [],
+                  masked: outcome.text,
+                  hits: outcome.hits,
+                }
+              : file,
+          ),
+        );
+        return outcome.hits;
+      } catch (err) {
+        if (!previewActiveRef.current) return null;
+        setAttachments((prev) =>
+          prev.map((file) =>
+            file.id === id
+              ? {
+                  ...file,
+                  preview: "error" as const,
+                  previewError: err instanceof Error ? err.message : "Detection failed.",
+                }
+              : file,
+          ),
+        );
+        return null;
+      } finally {
+        scanningRef.current.delete(id);
+      }
+    },
+    [],
+  );
+
+  // Scans run one file at a time so later files reuse the tokens already
+  // assigned to earlier attachments instead of numbering a different value the
+  // same way.
+  const drainScanQueue = useCallback(async () => {
+    if (drainRunningRef.current) return;
+    drainRunningRef.current = true;
+    try {
+      while (previewActiveRef.current && scanQueueRef.current.length > 0) {
+        const next = scanQueueRef.current.shift();
+        if (!next) break;
+        queuedScanRef.current.delete(next.id);
+        const current = attachmentsRef.current.find((file) => file.id === next.id);
+        if (!current || current.preview !== undefined) continue;
+        const hits = await scanAttachment(next.id, next.text, collectPriorHits());
+        if (hits) previewHitsRef.current.set(next.id, hits);
+      }
+    } finally {
+      drainRunningRef.current = false;
+      if (previewActiveRef.current && scanQueueRef.current.length > 0) {
+        void drainScanQueue();
+      }
+    }
+  }, [collectPriorHits, scanAttachment]);
+
+  // Scan every attachment as soon as anonymization is active, and drop the
+  // preview when it is switched off so the next pass starts from fresh text.
+  useEffect(() => {
+    if (!previewFiles) {
+      scanQueueRef.current = [];
+      queuedScanRef.current.clear();
+      previewHitsRef.current.clear();
+      setAttachments((prev) => {
+        const hasPreview = prev.some(
+          (file) =>
+            file.preview !== undefined ||
+            file.masked !== undefined ||
+            file.blurFaces !== undefined,
+        );
+        if (!hasPreview) return prev;
+        return prev.map((file) => ({
+          ...file,
+          preview: undefined,
+          previewError: undefined,
+          allMasked: undefined,
+          allHits: undefined,
+          masked: undefined,
+          hits: undefined,
+          disabled: undefined,
+          blurFaces: undefined,
+        }));
+      });
+      return;
+    }
+    for (const file of attachments) {
+      if (file.preview !== undefined) continue;
+      if (queuedScanRef.current.has(file.id) || scanningRef.current.has(file.id)) continue;
+      queuedScanRef.current.add(file.id);
+      scanQueueRef.current.push({ id: file.id, text: file.text });
+    }
+    if (scanQueueRef.current.length > 0) void drainScanQueue();
+  }, [previewFiles, attachments, drainScanQueue]);
+
+  const toggleHit = useCallback((fileId: string, token: string) => {
+    setAttachments((prev) =>
+      prev.map((file) => {
+        if (file.id !== fileId || file.preview !== "ready") return file;
+        const disabled = file.disabled ?? [];
+        const next = disabled.includes(token)
+          ? disabled.filter((value) => value !== token)
+          : [...disabled, token];
+        return withDisabled(file, next);
+      }),
+    );
+  }, []);
+
+  const setAllHits = useCallback((fileId: string, enabled: boolean) => {
+    setAttachments((prev) =>
+      prev.map((file) => {
+        if (file.id !== fileId || file.preview !== "ready") return file;
+        const allHits = file.allHits ?? [];
+        return withDisabled(file, enabled ? [] : allHits.map((hit) => hit.token));
+      }),
+    );
+  }, []);
+
+  const toggleFaces = useCallback((fileId: string) => {
+    setAttachments((prev) =>
+      prev.map((file) =>
+        file.id === fileId ? { ...file, blurFaces: !file.blurFaces } : file,
+      ),
+    );
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -114,7 +316,14 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
         const text = await extractText(file, (progress) => {
           setOcrNote(`${file.name} · ${ocrStageLabel(progress.stage, progress.page, progress.pages)}`);
         });
-        next.push({ id: Math.random().toString(36).slice(2, 10), name: file.name, size: file.size, text });
+        const attachment: Attachment = {
+          id: Math.random().toString(36).slice(2, 10),
+          name: file.name,
+          size: file.size,
+          text,
+        };
+        if (isImageFile(file)) attachment.imageFile = file;
+        next.push(attachment);
       } catch (err) {
         error = err instanceof Error ? err.message : "Couldn't read that file.";
       } finally {
@@ -160,7 +369,12 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
             >
               <div className="flex items-center justify-between px-2.5 pt-1 pb-2">
                 <div className="flex items-center gap-2">
-                  <span className="size-1.5 rounded-full bg-lime shadow-[0_0_8px_rgba(163,230,53,0.9)]" />
+                  <span
+                    className="size-1.5 rounded-full bg-lime"
+                    style={{
+                      boxShadow: "0 0 8px color-mix(in oklab, var(--color-lime) 90%, transparent)",
+                    }}
+                  />
                   <MarkIncognito className="size-3.5 text-lime" />
                   <span className="text-[12px] font-medium text-fg">this prompt will be anonymized</span>
                 </div>
@@ -190,6 +404,14 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
 
         <div className="rounded-xl border border-line bg-raised shadow-sm transition-all outline-none focus-within:outline-none ring-0">
           <div className="px-3 pt-3 pb-2">
+            {previewFiles && attachments.length > 0 && (
+              <AnonymizedPreview
+                files={attachments}
+                onToggleHit={toggleHit}
+                onSetAll={setAllHits}
+                onToggleFaces={toggleFaces}
+              />
+            )}
             <AttachmentList
               attachments={attachments}
               onRemove={(id) => setAttachments((prev) => prev.filter((f) => f.id !== id))}

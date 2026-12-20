@@ -1,0 +1,13 @@
+{
+  "dropped": 0,
+  "before": {
+    "precision": 0.8611,
+    "recall": 0.949,
+    "f1": 0.9029
+  },
+  "after": {
+    "precision": 0.8611,
+    "recall": 0.949,
+    "f1": 0.9029
+  }
+}
