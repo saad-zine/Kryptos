@@ -57,7 +57,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install lightweight test deps
-        run: python -m pip install fastapi httpx pillow pypdf pymupdf pytest ruff
+        run: python -m pip install fastapi httpx numpy opencv-python-headless pillow pypdf pymupdf pytest ruff
 
       - name: Privacy and service tests
         run: python -m pytest tests/test_privacy.py tests/test_service.py

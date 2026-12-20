@@ -15,7 +15,7 @@ dependencies = [
     "transformers>=5.19",
     "torch",
     "easyocr>=1.7.2",
-    "rapidocr-onnxruntime>=1.4.4",
+    "rapidocr-onnxruntime>=1.2.3",
     "faker",
     "numpy",
     "opencv-python-headless>=4.9",

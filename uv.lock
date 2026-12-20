@@ -90,7 +90,7 @@ requires-dist = [
     { name = "python-multipart", marker = "extra == 'api'", specifier = ">=0.0.9" },
     { name = "python-multipart", marker = "extra == 'dev'", specifier = ">=0.0.9" },
     { name = "rapidocr", marker = "extra == 'ocr'", specifier = ">=3.10" },
-    { name = "rapidocr-onnxruntime", specifier = ">=1.4.4" },
+    { name = "rapidocr-onnxruntime", specifier = ">=1.2.3" },
     { name = "ruff", marker = "extra == 'dev'" },
     { name = "torch" },
     { name = "transformers", specifier = ">=5.19" },
