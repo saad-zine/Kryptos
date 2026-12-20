@@ -307,3 +307,26 @@ test("the sample round-trips and supports per-token selection", () => {
   assert.deepEqual(parts.map((p) => p.text).join(""), text);
   assert.equal(parts.some((p) => p.hit?.token === email.token), true);
 });
+
+test("PR expanded named-entity and address rules fold into canonical kinds", () => {
+  const sentence =
+    "Madame " + "C\u00e9lia" + " Naudin, " + "R\u00e9sidence" + " Al Andalous, quartier Al Qods.";
+  assert.deepEqual(
+    anonymize(sentence).hits.map((h) => [h.kind, h.value]),
+    [
+      ["PERSON", "Madame C\u00e9lia Naudin"],
+      ["ADDRESS", "Al Andalous"],
+      ["ADDRESS", "Al Qods"],
+    ],
+  );
+  assert.deepEqual(
+    anonymize("Groupe OCP SA et 45 avenue Mohammed V ? 75005.").hits.map((h) => [h.kind, h.value]),
+    [
+      ["ORG", "Groupe OCP SA"],
+      ["ADDRESS", "45 avenue Mohammed V"],
+      ["ADDRESS", "75005"],
+    ],
+  );
+  // All-caps headings must not become loose person spans.
+  assert.deepEqual(anonymize("NOT REAL DATA - SENTINEL VALUES").hits, []);
+});

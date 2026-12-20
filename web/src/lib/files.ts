@@ -70,9 +70,10 @@ function readTextFile(file: File): Promise<string> {
 export async function extractText(
   file: File,
   onProgress?: (progress: OcrProgress) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (isOcrFile(file)) {
-    const text = await ocrFile(file, { onProgress });
+    const text = await ocrFile(file, { onProgress, signal });
     if (!text.trim()) throw new Error(`No readable text found in ${file.name}.`);
     return text;
   }

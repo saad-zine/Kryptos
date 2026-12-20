@@ -58,6 +58,16 @@ const KIND_ALIASES: Record<string, EntityKind> = {
   STREET_ADDRESS: "ADDRESS",
   ADRESS: "ADDRESS",
   SOCIAL_SECURITY_NUMBER: "SSN",
+  ZIP: "ADDRESS",
+  ZIP_CODE: "ADDRESS",
+  POSTAL_CODE: "ADDRESS",
+  POSTCODE: "ADDRESS",
+  ICE: "ID",
+  CIN: "ID",
+  SIREN: "ID",
+  SIRET: "ID",
+  NIR: "SSN",
+  RIB: "BANK",
 };
 
 export function normalizeEntityKind(value: string): EntityKind | null {
@@ -217,8 +227,6 @@ type Rule = {
   group?: number;
   validate?: (value: string) => boolean;
   embeddedGuard?: boolean;
-  /** Context rules only mask when a label prefixes the candidate. */
-  context?: boolean;
 };
 
 const IBAN_CANDIDATE =
@@ -226,6 +234,39 @@ const IBAN_CANDIDATE =
 const RIB_CANDIDATE = "\\d{3}(?:[\\s.-]?\\d{3})(?:[\\s.-]?\\d{4}){4}(?:[\\s.-]?\\d{2})";
 const NIR_CANDIDATE =
   "[12](?:[ ]?\\d){2}(?:[ ]?\\d){2}(?:[ ]?(?:0[1-9]|[1-8]\\d|9[0-5]|2[AB]|97[1-6]))(?:[ ]?\\d){3}(?:[ ]?\\d){3}(?:[ ]?\\d){2}";
+
+// French / Maghrebi street lines such as "12 rue Hassan II" or "45 avenue Mohammed V".
+const STREET_PARTICLE = "(?:de|du|des|la|le|les|el|al)";
+const STREET_WORD = `(?:(?:d|l|qu)['\u2019])?[A-Z\u00C0-\u00D6\u00D8-\u00DE][\\p{L}'\u2019-]+`;
+const STREET_NAME =
+  `(?:(?:${STREET_PARTICLE})\\s+)*${STREET_WORD}` +
+  `(?:\\s+(?:(?:${STREET_PARTICLE})\\s+)*${STREET_WORD}){0,4}` +
+  `(?:\\s+[IVX]{1,4}\\b)?`;
+const STREET_ADDRESS_RE = new RegExp(
+  `\\b(\\d{1,4}[,.]?\\s+(?:[Rr]ue|[Aa]venue|[Aa]v\\.?|[Bb]d\\.?|[Bb]oulevard|[Pp]lace|[Cc]hemin|` +
+    `[Rr]oute|[Ii]mpasse|[Aa]ll[\u00E9e]e|[Ss]quare)\\s+${STREET_NAME})`,
+  "gu",
+);
+
+// Neighbourhoods such as "quartier Al Qods" or "hay Salam".
+const NEIGHBORHOOD_RE =
+  /(?:\b(?:[Qq]uartier|[Hh]ay)\s+)([A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}'\u2019-]+(?:\s+[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}'\u2019-]+){0,3})/gu;
+
+// Residences / buildings such as "Résidence Al Andalous" or "Immeuble Atlas".
+const RESIDENCE_RE =
+  /(?<![\p{L}])(?:[Rr][\u00E9e]sidence|Residence|[Ii]mmeuble|[Bb]\u00e2timent|[Bb]atiment)\s+((?:[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}'\u2019-]+|\d{1,4})(?:\s+(?:[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}'\u2019-]+|\d{1,4})){0,4})/gu;
+
+// Legal entities such as "Atlas Conseil SARL".
+const ORGANIZATION_RE =
+  /(?<![\p{L}])([A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}&'\u2019-]+(?:\s+[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}&'\u2019-]+){0,5}\s+(?:SARL|SASU|SAS|SA|SNC|SCI|GIE))(?!\S)/gu;
+
+// English/international organizations such as "Northwind Clinic".
+const ORG_SUFFIX =
+  /\b[A-Z][A-Za-z&]{1,}(?:\s+[A-Z][A-Za-z&]{1,}){0,3}\s+(?:Inc|LLC|Ltd|GmbH|Clinic|Hospital|Bank|University|Labs|Studio)\b/g;
+
+// Honorific + name, including French titles and Maghrebi particles.
+const TITLED_PERSON_RE =
+  /(?<![\p{L}])(?:Monsieur|Madame|Mademoiselle|Mme|Mlle|Mrs|Mr|Ms|Mx|Dr|Prof|Pr|Me|M)\.?\s+[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}'\u2019-]+(?:\s+(?:(?:d['\u2019]|El|Al|Ben|De|Du|Da|Van|Von|Le|La|Ech|Er|Es|Ould|Ait|Des|Del|Ibn|Abu|Abou)\s+)?[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}'\u2019-]+){0,3}/gu;
 
 const RULES: Rule[] = [
   { kind: "EMAIL", re: /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi },
@@ -235,25 +276,21 @@ const RULES: Rule[] = [
     kind: "IBAN",
     re: new RegExp(`\\bIBAN\\b[\\s:.\\-]{0,3}(${IBAN_CANDIDATE})\\b`, "gi"),
     group: 1,
-    context: true,
   },
   {
     kind: "ID",
     re: /\bICE\b[\s:.-]{0,3}(\d{15})\b/gi,
     group: 1,
-    context: true,
   },
   {
     kind: "ID",
     re: /\bC\.?\s?I\.?\s?N\.?\b[\s:.-]{0,3}([A-Z]{1,2}\d{5,7})\b/gi,
     group: 1,
-    context: true,
   },
   {
     kind: "BANK",
     re: new RegExp(`\\bRIB\\b[\\s:.\\-]{0,3}(${RIB_CANDIDATE})\\b`, "gi"),
     group: 1,
-    context: true,
   },
   // Unlabelled structured identifiers only count when their checksum checks
   // out, keeping random account-like numbers, dates and counts in clear.
@@ -315,20 +352,33 @@ const RULES: Rule[] = [
   },
   { kind: "IP", re: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g },
   { kind: "DATE", re: /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{2,4})\b/g },
+  // Postal codes (canonical ADDRESS kind keeps the UI/token vocabulary small).
+  { kind: "ADDRESS", re: /(?<!\d-)\b\d{5}(?:-\d{4})?(?![-\d])/g },
   {
     kind: "ADDRESS",
     re: /\b\d{1,5}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}\s+(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Court|Ct)\b/g,
   },
-  {
-    kind: "PERSON",
-    re: /\b(?:Mr|Mrs|Ms|Mx|Dr|Prof)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b/g,
-  },
+  { kind: "ADDRESS", group: 1, re: STREET_ADDRESS_RE },
+  { kind: "ADDRESS", group: 1, re: NEIGHBORHOOD_RE },
+  { kind: "ADDRESS", group: 1, re: RESIDENCE_RE },
+  { kind: "ORG", group: 1, re: ORGANIZATION_RE },
+  { kind: "ORG", re: ORG_SUFFIX },
+  { kind: "PERSON", re: TITLED_PERSON_RE },
 ];
 
-const NAME = /\b[A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z]{2,}){1,2}\b/g;
-
-const ORG_SUFFIX =
-  /\b[A-Z][A-Za-z&]{1,}(?:\s+[A-Z][A-Za-z&]{1,}){0,3}\s+(?:Inc|LLC|Ltd|GmbH|Clinic|Hospital|Bank|University|Labs|Studio)\b/g;
+// A name word starts uppercase and continues in lowercase (allowing
+// apostrophes/hyphens and mixed-case surnames like McDonald). This keeps
+// all-caps headings such as "NOT REAL DATA" out of the person rule.
+const NAME_WORD =
+  "[A-Z\\u00C0-\\u00D6\\u00D8-\\u00DE][\\p{Ll}'\\u2019-]+(?:[A-Z\\u00C0-\\u00D6\\u00D8-\\u00DE][\\p{Ll}'\\u2019-]+)*";
+// Lowercase nobiliary particles that can appear between name words
+// ("Dominique de Villepin", "Ibn Al Khattab").
+const NAME_PARTICLE =
+  "(?:d['\\u2019]|(?:[Ee]l|[Aa]l|[Bb]en|[Dd]e|[Dd]u|[Dd]a|[Vv]an|[Vv]on|[Ll]e|[Ll]a|[Ee]ch|[Ee]r|[Ee]s|[Oo]uld|[Aa]it|[Dd]es|[Dd]el|[Dd]ella|[Dd]i|[Ii]bn|[Aa]bu|[Aa]bou|[Tt]er|[Tt]en|[Ss]t|[Ss]aint)[ \\t]+)";
+const NAME = new RegExp(
+  `(?<![\\p{L}])${NAME_WORD}(?:[ \\t]+(?:${NAME_PARTICLE})?${NAME_WORD}){1,3}(?![\\p{L}])`,
+  "gu",
+);
 
 const STOP = new Set([
   "The",
@@ -351,6 +401,17 @@ const STOP = new Set([
   "Contact",
   "Reach",
   "About",
+  "Address",
+  "Client",
+  "Phone",
+  "Date",
+  "Amount",
+  "Card",
+  "Account",
+  "Invoice",
+  "Receipt",
+  "Synthetic",
+  "Sentinel",
   "Monday",
   "Tuesday",
   "Wednesday",
@@ -370,6 +431,84 @@ const STOP = new Set([
   "October",
   "November",
   "December",
+  // French / OCR form vocabulary.
+  "Monsieur",
+  "Madame",
+  "Mademoiselle",
+  "Mme",
+  "Mlle",
+  "Bonjour",
+  "Merci",
+  "Cordialement",
+  "Salutations",
+  "Objet",
+  "Date",
+  "Nom",
+  "Pr\u00e9nom",
+  "Prenom",
+  "Adresse",
+  "T\u00e9l\u00e9phone",
+  "Telephone",
+  "T\u00e9l",
+  "Tel",
+  "Courriel",
+  "Client",
+  "Cliente",
+  "Dossier",
+  "Facture",
+  "Contrat",
+  "Devis",
+  "Page",
+  "Rue",
+  "Avenue",
+  "Boulevard",
+  "Place",
+  "Chemin",
+  "Route",
+  "Impasse",
+  "Square",
+  "Quartier",
+  "Hay",
+  "Résidence",
+  "Residence",
+  "Immeuble",
+  "Bâtiment",
+  "Batiment",
+  "Avenue",
+  "Boulevard",
+  "Royaume",
+  "Maroc",
+  "France",
+  "Paris",
+  "Casablanca",
+  "Rabat",
+  "Oujda",
+  "Ville",
+  "Code",
+  "Postal",
+  "Pays",
+  "Lundi",
+  "Mardi",
+  "Mercredi",
+  "Jeudi",
+  "Vendredi",
+  "Samedi",
+  "Dimanche",
+  "Janvier",
+  "F\u00e9vrier",
+  "Fevrier",
+  "Mars",
+  "Avril",
+  "Mai",
+  "Juin",
+  "Juillet",
+  "Ao\u00fbt",
+  "Aout",
+  "Septembre",
+  "Octobre",
+  "Novembre",
+  "D\u00e9cembre",
+  "Decembre",
 ]);
 
 function overlaps(spans: Span[], start: number, end: number) {
@@ -477,7 +616,7 @@ export function anonymize(
   // Without a model, strict mode also masks capitalised single words; with one,
   // that pass would only add noise (it flags any "Card", "Internal", ...).
   if (strict && ner.length === 0) {
-    const one = /\b[A-Z][a-z]{3,}\b/g;
+    const one = /(?<![\p{L}])[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}]{3,}(?![\p{L}])/gu;
     let hit: RegExpExecArray | null;
     while ((hit = one.exec(text))) {
       const value = hit[0];

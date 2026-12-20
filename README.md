@@ -12,9 +12,10 @@ Local-first chat wall and document anonymizer. Paste text or upload a PDF/image,
 - **Direct upload** — drop a `.txt` file (or paste text) and download the anonymized copy, with confidence scores and a threshold control.
 - **Optional Groq detector** — add a Groq API key in the Anonymize tab to find sensitive spans with Groq alongside the local model. The key stays in browser storage. When enabled, source text up to 24k characters per pass is sent to Groq through the app's relay for that detection step only; long documents stay on the local model.
 - **De-detection** — swap tokens back to original values in replies, locally, after the model responds.
-- **Document anonymization** — analyze PDFs and images in the browser, review/toggle entities, add manual redaction boxes, then export an anonymized PNG or image-only PDF with metadata stripped. History is local (IndexedDB), supports previews/download/delete/retention, and keeps original files/values only when you opt in to "Keep originals in history". See [docs/SPIKE_TEXT_PDF.md](docs/SPIKE_TEXT_PDF.md) for why exported PDFs are rasterized in v1.
-- **Local OCR** — extract text and word boxes from images and scanned PDFs with Tesseract.js, then anonymize it. OCR runs only when needed (no usable embedded PDF text); English, French and Arabic are supported. Only OCR model assets are downloaded; the document stays in the browser.
+- **Document anonymization** — analyze PDFs and images in the browser (embedded PDF text when usable, local OCR word boxes when needed), review/toggle entities, add manual redaction boxes, then export an anonymized PNG or image-only PDF with metadata stripped. History is local (IndexedDB), supports previews/download/delete/retention, and keeps original files/values only when you opt in to "Keep originals in history". See [docs/SPIKE_TEXT_PDF.md](docs/SPIKE_TEXT_PDF.md) for why exported PDFs are rasterized in v1.
+- **Local OCR** — the in-browser document pipeline uses Tesseract.js word boxes so detected entities can be redacted precisely; OCR runs only when the embedded PDF text layer is unusable, and English, French and Arabic are supported. Attachment/text extraction uses Docling with ONNX Runtime Web inside a Web Worker: EXIF orientation, deskew, denoise/contrast and an embedded-PDF quality gate run locally with progress and cancel. Only OCR model assets are downloaded on first use and cached for offline reuse; the document never leaves the browser.
 - **Face blur / visual redaction** — detect faces in an image with MediaPipe in the browser and cover them in the exported document; add manual boxes for anything missed. Images are re-encoded from a fresh canvas so source EXIF metadata is dropped.
+- **Optional local Python pipeline** — `src/anonymizer/imaging/` provides a separate image/scanned-PDF pipeline (OpenCV preprocessing, geometry-aware OCR, YuNet face detection, PDF with an invisible selectable text layer) and an optional local HTTP API used by the "Blur faces → PDF" button. It blurs faces and its PDF text layer is raw OCR text, not anonymised; it never replaces the in-browser anonymized export. See [docs/OCR_NER_INTEGRATION.md](docs/OCR_NER_INTEGRATION.md).
 - **Local-first** — detection, OCR, face detection, redaction and history run on this machine. API keys and settings stay in local browser storage. Provider chat messages and optional Groq detection are sent only after you configure that key; when hosted, those calls are relayed through the app's server function.
 - **Synthetic leak suite** — `web/src/lib/privacy.test.ts` exercises masking, provider payloads, OCR word-box mapping, renderer drawing, PDF assembly, history sanitization, ledger bounds and model-cache keys with sentinel data; `tests/test_privacy.py` covers the Python service and fixture surfaces.
 
@@ -47,12 +48,34 @@ npm install
 npm run dev                         # http://localhost:3000
 ```
 
+### Run the web app and optional Python API together
+
+```bash
+cd web
+npm run dev:all
+```
+
+Alternative from the repository root: `node scripts/dev-all.mjs`.
+`Ctrl+C` stops both processes. Variables: `ANONYMIZER_API_PORT` and
+`ANONYMIZER_WEB_PORT` change the default ports, and `VITE_ANONYMIZER_API_URL`
+overrides the API URL. If 8000 or 3000 is already in use, the launcher picks the
+next free port and passes the matching API URL to the web app (no
+`WinError 10048`).
+
+To run them separately:
+
+```bash
+uv run --extra api uvicorn anonymizer.api.app:app --host 127.0.0.1 --port 8000
+cd web && npm run dev
+```
+
 ### Privacy data flow
 
 | Path | Leaves the machine? | Notes |
 | --- | --- | --- |
 | Paste text, PDF/image analysis, OCR, face detection, manual boxes, PNG/PDF export, local regex/checksum detection | No | Runs in the browser; first use downloads OCR/MediaPipe assets from public CDNs (no document data). |
 | Fine-tuned Python detector service (`127.0.0.1:8123`) | No | Loopback only; app falls back to built-in rules if it is not running. |
+| Optional Python face-blur PDF API (`127.0.0.1:8000`) | No | Loopback only and opt-in via "Blur faces → PDF"; returns a face-blurred PDF whose text layer is raw OCR text, not anonymised. The in-browser anonymized export stays the default. |
 | Chat through your provider key | Yes | Masked messages/attachments go through the app's server-function relay to your configured provider. Run the app locally for strict local-only operation. |
 | Optional Groq detector | Yes, only if enabled | Source text (≤24k chars per pass) and your Groq key go through the relay to Groq. Off by default. |
 | Document history | Local only | IndexedDB; original file/value/text retained only when "Keep originals in history" is enabled. Retention options: keep until deleted or 7/30/90 days. |
@@ -81,14 +104,16 @@ The app is available at `http://localhost:3000`.
 ## Tests
 
 ```bash
-# Python engine, service and privacy suite
+# Python engine, service, privacy and imaging suite
 uv sync --dev
 uv run pytest
 uv run ruff check src tests
 
 # Privacy sentinel tests only
 uv run pytest tests/test_privacy.py tests/test_service.py
+```
 
+```bash
 # Web app: typecheck, lint, unit + sentinel tests, production build
 cd web
 npm run typecheck && npm run lint && npm run test && npm run build
@@ -97,11 +122,65 @@ npm run typecheck && npm run lint && npm run test && npm run build
 node --test src/lib/privacy.test.ts
 ```
 
+```bash
+# OCR benchmark (synthetic fixtures, local models; run from the repo root)
+uv run python training/ocr_bench.py
+# Partial run: merges into the existing report unless --replace is passed
+uv run python training/ocr_bench.py --configs baseline_eng_only_raw multilingual_raw
+```
+
+The web OCR tests (`web/src/lib/ocr/*.test.ts`) cover preprocessing
+(rotation/deskew, conditional denoise, contrast, resize), embedded-text quality
+fallback and the offline model cache without any network. The Python benchmark
+writes `training/ocr_bench.json` (CER/WER/field recall/latency, baseline
+`eng`-only vs multilingual and multilingual+preprocess; a partial `--configs`
+run keeps the other configurations already present). See
+`tests/fixtures/ocr/manifest.json` for the synthetic fixture matrix.
+
+Latest local CPU run on the 10 synthetic fixtures (lower CER/WER is better):
+
+| Config | CER | WER | Field recall |
+| --- | ---: | ---: | ---: |
+| `baseline_eng_only_raw` | 0.179 | 0.227 | 0.758 |
+| `multilingual_raw` | 0.069 | 0.086 | 0.900 |
+| `multilingual_preprocessed` | 0.043 | 0.052 | 0.917 |
+
+Per-fixture metrics, preprocessing steps and latency are recorded in
+`training/ocr_bench.json`.
+
 The OCR browser benchmark driver is `training/ocr_browser_bench.{py,mjs}`; its
 recorded preset results are in `training/ocr_browser_bench.json`.
 
 CI runs the same web, privacy and Python checks in
 `.github/workflows/ci.yml`.
+
+## OCR / face anonymisation pipeline (Python)
+
+`src/anonymizer/imaging/` provides an image / scanned-PDF pipeline: OpenCV
+preprocessing, geometry-aware OCR (RapidOCR PP-OCRv5 Latin for FR/EN with
+EasyOCR for AR; EasyOCR fallback), independent face detection (YuNet),
+entity ↔ bounding-box mapping with an abstract NER contract, and a
+downloadable PDF (faces blurred, one PDF page per source page, invisible
+selectable/copyable OCR text layer aligned on the original OCR boxes with
+Unicode/RTL fidelity — no visible transcription under the image). See
+[docs/OCR_NER_INTEGRATION.md](docs/OCR_NER_INTEGRATION.md).
+
+```bash
+uv run python scripts/download_yunet.py          # face model (auto-downloaded by dev:all)
+uv run python scripts/download_ocr_models.py     # PP-OCRv5 Latin OCR model (auto-downloaded by dev:all)
+uv run python -m anonymizer.imaging.cli scan.pdf -o anonymized.pdf
+
+# Optional local HTTP API (used by the web "Blur faces → PDF" panel)
+uv run --extra api uvicorn anonymizer.api.app:app --host 127.0.0.1 --port 8000
+```
+
+In the web app, upload an image or scanned PDF on the **Anonymize** page and
+use the optional **Blur faces → PDF** panel: once processed, the panel previews
+the Python-service PDF itself (blurred faces + invisible text layer) and offers
+**Download PDF**. Its text layer is raw OCR text, not anonymised, so it never
+replaces the in-browser anonymized copy and its safe export. Set
+`VITE_ANONYMIZER_API_URL` if the API is not on `http://localhost:8000`; see
+`web/.env.example`.
 
 ## License note
 

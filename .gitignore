@@ -25,6 +25,7 @@ Thumbs.db
 
 # Project-specific
 data/
+models/*.onnx
 *.log
 .pytest_cache/
 .ruff_cache/
@@ -58,3 +59,6 @@ out/
 training/model/
 training/model_v2/
 training/.cache/
+
+# Local reference PDFs (the Markdown integration doc is versioned)
+docs/*.pdf

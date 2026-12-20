@@ -3,7 +3,7 @@ import { CornerDownLeft, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GroqPanel } from "@/components/anonymize/groq-panel";
 import { ImageReview } from "@/components/anonymize/image-review";
-import { MarkUpload } from "@/components/marks";
+import { MarkFileText, MarkUpload } from "@/components/marks";
 import { downloadBlob } from "@/lib/blur";
 import {
   SAMPLE,
@@ -40,7 +40,13 @@ import {
 } from "@/lib/document-image";
 import { renderDocumentOutput } from "@/lib/document-render";
 import { saveDocument } from "@/lib/document-store";
-import { isOcrFile, ocrStageLabel } from "@/lib/ocr";
+import { isAbortError } from "@/lib/docling";
+import { isImageFile, isOcrFile, isPdfFile, ocrStageLabel } from "@/lib/ocr";
+import {
+  anonymizeToPdf,
+  isPdfApiFile,
+  type PdfAnonymizationResult,
+} from "@/lib/pdf-api";
 import { relayModels } from "@/lib/relay";
 import { useVault } from "@/lib/store";
 
@@ -84,6 +90,12 @@ function Anonymize() {
   const [fileSize, setFileSize] = useState(0);
   const [fileError, setFileError] = useState("");
   const [ocrNote, setOcrNote] = useState("");
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const [pdfResult, setPdfResult] = useState<PdfAnonymizationResult | null>(null);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const ledger = useVault((s) => s.ledger);
@@ -113,6 +125,8 @@ function Anonymize() {
   const [groqError, setGroqError] = useState("");
   const runSeq = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const ocrRequest = useRef<AbortController | null>(null);
+  const pdfRequest = useRef<AbortController | null>(null);
   const copyTimer = useRef<number | null>(null);
 
   const groqConfig = configuredGroq(groqEnabled, groqKey, groqModel);
@@ -135,10 +149,29 @@ function Anonymize() {
   useEffect(
     () => () => {
       abortRef.current?.abort();
+      ocrRequest.current?.abort();
+      pdfRequest.current?.abort();
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
     },
     [],
   );
+
+  // Object URLs for the optional source preview and Python-service PDF. They
+  // point at local files/blobs only and are revoked whenever the source changes.
+  useEffect(() => {
+    if (!previewUrl) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
+  useEffect(() => {
+    if (!pdfResult) {
+      setPdfPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pdfResult.blob);
+    setPdfPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pdfResult]);
 
   function cancelPending() {
     abortRef.current?.abort();
@@ -441,26 +474,41 @@ function Anonymize() {
       return;
     }
     resetAnalysis();
+    ocrRequest.current?.abort();
+    ocrRequest.current = null;
+    pdfRequest.current?.abort();
+    pdfRequest.current = null;
+    setOcrBusy(false);
+    setPdfBusy(false);
+    setPdfError("");
+    setPdfResult(null);
     setFileError("");
     setOcrNote("");
     setDocumentProgress("");
+    setPreviewUrl(URL.createObjectURL(file));
+    if (isOcrFile(file)) {
+      // PDF pages and images go through the geometry pipeline in runAnalysis.
+      setSource("");
+      setFile(file);
+      setFileName(file.name);
+      setFileSize(file.size);
+      setLogged(false);
+      setHistoryNote("");
+      return;
+    }
+    const controller = new AbortController();
+    ocrRequest.current = controller;
+    setOcrBusy(true);
     try {
-      if (isOcrFile(file)) {
-        // PDF pages and images go through the geometry pipeline in runAnalysis.
-        resetAnalysis();
-        setSource("");
-        setFile(file);
-        setFileName(file.name);
-        setFileSize(file.size);
-        setLogged(false);
-        setHistoryNote("");
-        setFileError("");
-        return;
-      }
-      const text = await extractText(file, (progress) => {
-        setOcrNote(`${ocrStageLabel(progress.stage, progress.page, progress.pages)}…`);
-      });
-      resetAnalysis();
+      const text = await extractText(
+        file,
+        (progress) => {
+          if (ocrRequest.current !== controller) return;
+          setOcrNote(`${file.name} · ${ocrStageLabel(progress.stage, progress.page, progress.pages)}…`);
+        },
+        controller.signal,
+      );
+      if (ocrRequest.current !== controller) return;
       setSource(text);
       setFile(file);
       setFileName(file.name);
@@ -469,16 +517,75 @@ function Anonymize() {
       setHistoryNote("");
       setFileError("");
     } catch (err) {
+      if (isAbortError(err)) return;
       setFileError(err instanceof Error ? err.message : "Couldn't read that file.");
+      setFileName(file.name);
+      setFileSize(file.size);
     } finally {
-      setOcrNote("");
+      if (ocrRequest.current === controller) {
+        ocrRequest.current = null;
+        setOcrBusy(false);
+        setOcrNote("");
+      }
     }
+  }
+
+  function cancelOcr() {
+    ocrRequest.current?.abort();
+    ocrRequest.current = null;
+    setOcrBusy(false);
+    setOcrNote("");
+  }
+
+  // Optional: send the source to the local Python service. That service only
+  // blurs faces and keeps raw OCR text in the PDF text layer, so it is offered
+  // as a separate download and never replaces the in-browser redaction export.
+  async function runPdfAnonymization() {
+    if (!file) return;
+    pdfRequest.current?.abort();
+    const controller = new AbortController();
+    pdfRequest.current = controller;
+    setPdfBusy(true);
+    setPdfError("");
+    setPdfResult(null);
+    try {
+      const result = await anonymizeToPdf(file, { signal: controller.signal });
+      if (pdfRequest.current !== controller) return;
+      setPdfResult(result);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      setPdfError(err instanceof Error ? err.message : "PDF anonymisation failed.");
+    } finally {
+      if (pdfRequest.current === controller) {
+        pdfRequest.current = null;
+        setPdfBusy(false);
+      }
+    }
+  }
+
+  function downloadPdf() {
+    if (!pdfResult) return;
+    const url = URL.createObjectURL(pdfResult.blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = pdfResult.filename;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function clearSource() {
     resetAnalysis();
+    ocrRequest.current?.abort();
+    ocrRequest.current = null;
+    pdfRequest.current?.abort();
+    pdfRequest.current = null;
+    setOcrBusy(false);
+    setPdfBusy(false);
+    setPdfError("");
+    setPdfResult(null);
     setSource("");
     setFile(null);
+    setPreviewUrl(null);
     setFileName("");
     setFileSize(0);
     setFileError("");
@@ -635,8 +742,17 @@ function Anonymize() {
             type="button"
             onClick={() => {
               resetAnalysis();
+              ocrRequest.current?.abort();
+              ocrRequest.current = null;
+              pdfRequest.current?.abort();
+              pdfRequest.current = null;
+              setOcrBusy(false);
+              setPdfBusy(false);
+              setPdfError("");
+              setPdfResult(null);
               setSource(SAMPLE);
               setFile(null);
+              setPreviewUrl(null);
               setFileName("intake-note.txt");
               setFileSize(0);
               setFileError("");
@@ -739,13 +855,40 @@ function Anonymize() {
               {fileSize > 0 && <span className="text-faint">{formatSize(fileSize)}</span>}
             </div>
           )}
-          {ocrNote && (
-            <p
-              role="status"
-              className="mx-6 mb-3 rounded-lg bg-raised/60 px-3 py-2 text-[12px] text-muted"
-            >
-              {ocrNote}
-            </p>
+          {previewUrl && file && (isImageFile(file) || isPdfFile(file)) && (
+            <div className="mx-6 mb-3 overflow-hidden rounded-lg bg-raised/60">
+              <div className="flex items-center gap-2 border-b border-line/40 px-3 py-2 text-[11px] uppercase text-faint">
+                <MarkFileText className="size-3.5" />
+                <span>Source preview</span>
+              </div>
+              {isImageFile(file) ? (
+                <img
+                  src={previewUrl}
+                  alt={`Source preview of ${fileName}`}
+                  className="max-h-64 w-full bg-bg object-contain p-2"
+                />
+              ) : (
+                <iframe
+                  src={previewUrl}
+                  className="h-64 w-full border-none bg-bg"
+                  title={`Source preview of ${fileName}`}
+                />
+              )}
+            </div>
+          )}
+          {(ocrBusy || ocrNote) && (
+            <div className="mx-6 mb-3 flex items-center justify-between gap-3 rounded-lg bg-raised/60 px-3 py-2 text-[12px] text-muted">
+              <p role="status">{ocrNote || "Preparing OCR?"}</p>
+              {ocrBusy && (
+                <button
+                  type="button"
+                  onClick={cancelOcr}
+                  className="shrink-0 text-fg transition-colors hover:text-muted"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           )}
           {fileError && (
             <p
@@ -762,6 +905,86 @@ function Anonymize() {
             >
               {documentProgress}
             </p>
+          )}
+          {file && isPdfApiFile(file) && (
+            <div className="mx-6 mb-3 rounded-lg bg-raised/60 px-3 py-2.5 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-fg">Optional: face-blurred PDF (local Python service)</div>
+                  <div className="mt-0.5 text-faint">
+                    Only faces are blurred by the Python service. Its PDF text layer is raw OCR
+                    text, not anonymised — use the in-browser anonymized copy for text redaction.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void runPdfAnonymization()}
+                    disabled={pdfBusy}
+                    className="rounded-full bg-fg px-3 py-1.5 text-ink disabled:opacity-40"
+                  >
+                    {pdfBusy ? "Working…" : pdfResult ? "Regenerate" : "Blur faces → PDF"}
+                  </button>
+                  {pdfResult && (
+                    <button
+                      type="button"
+                      onClick={downloadPdf}
+                      className="rounded-full bg-raised px-3 py-1.5 text-fg transition-colors hover:bg-line/60"
+                    >
+                      Download PDF
+                    </button>
+                  )}
+                </div>
+              </div>
+              {pdfResult && (
+                <p role="status" className="mt-2 text-muted">
+                  {pdfResult.summary.pages} page(s) · {pdfResult.summary.faces} face(s) detected
+                  and blurred{" · "}
+                  {pdfResult.summary.entities} entit
+                  {pdfResult.summary.entities === 1 ? "y" : "ies"} located
+                  {pdfResult.summary.unresolved > 0 &&
+                    ` · ${pdfResult.summary.unresolved} unresolved`}
+                  {" · "}status {pdfResult.summary.status}
+                </p>
+              )}
+              {pdfResult && pdfResult.summary.status !== "success" && (
+                <p className="mt-1 text-[12px] text-danger">
+                  {pdfResult.summary.faces === 0
+                    ? "No face was blurred. Check the PDF before sharing it."
+                    : "Some quality checks did not complete. Check the warnings before sharing the PDF."}
+                </p>
+              )}
+              {pdfResult &&
+                pdfResult.summary.warnings.filter(
+                  (warning) => !warning.includes("raw OCR text") && !warning.includes("not anonymised"),
+                )
+                  .length > 0 && (
+                  <ul className="mt-1 list-disc pl-4 text-[12px] text-danger">
+                    {pdfResult.summary.warnings
+                      .filter((warning) => !warning.includes("raw OCR text") && !warning.includes("not anonymised"))
+                      .map((warning, index) => (
+                        <li key={`${warning}-${index}`}>{warning}</li>
+                      ))}
+                  </ul>
+                )}
+              {pdfResult && !pdfResult.summary.textAnonymized && (
+                <p className="mt-1 text-faint">
+                  The PDF text layer is raw OCR text, not anonymised.
+                </p>
+              )}
+              {pdfResult && pdfPreviewUrl && (
+                <iframe
+                  src={pdfPreviewUrl}
+                  className="mt-2 h-64 w-full rounded-lg border border-line/60 bg-bg"
+                  title={`Preview of ${pdfResult.filename}`}
+                />
+              )}
+              {pdfError && (
+                <p role="alert" className="mt-2 text-danger">
+                  {pdfError}
+                </p>
+              )}
+            </div>
           )}
           <div className="flex flex-1 flex-col">
             {!source && !file && (

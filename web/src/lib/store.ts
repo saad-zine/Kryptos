@@ -33,6 +33,10 @@ export type Attachment = {
   name: string;
   size: number;
   text: string;
+  /** Original file (for preview and history). Stored only in memory. */
+  file?: File;
+  /** Blob URL for preview (for pasted images without File). */
+  previewUrl?: string;
   /** Original image for attachments that can be face-redacted in the preview. */
   imageFile?: File;
   /** Full tokenized text before any per-value toggles. */
