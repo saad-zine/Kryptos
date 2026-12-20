@@ -29,6 +29,10 @@ export type Attachment = {
   name: string;
   size: number;
   text: string;
+  /** Original file (for image preview). Stored only in memory. */
+  file?: File;
+  /** Blob URL for preview (for pasted images without File). */
+  previewUrl?: string;
 };
 
 export type ChatAttachment = {

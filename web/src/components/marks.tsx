@@ -6,6 +6,7 @@ import {
   FileText,
   Gauge,
   House,
+  Image,
   Pencil,
   Plus,
   RotateCcw,
@@ -119,6 +120,10 @@ export function MarkUpload({ className }: Props) {
 
 export function MarkFileText({ className }: Props) {
   return <FileText className={className} {...iconProps} aria-hidden />;
+}
+
+export function MarkImage({ className }: Props) {
+  return <Image className={className} {...iconProps} aria-hidden />;
 }
 
 export function MarkX({ className }: Props) {

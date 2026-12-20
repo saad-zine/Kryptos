@@ -25,6 +25,7 @@ Thumbs.db
 
 # Project-specific
 data/
+models/*.onnx
 tests/__pycache__/
 *.log
 .hf-cache/
@@ -43,3 +44,6 @@ node_modules/
 out/
 .vercel
 *.tsbuildinfo
+
+# Local reference PDFs (the Markdown integration doc is versioned)
+docs/*.pdf

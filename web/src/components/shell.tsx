@@ -202,17 +202,24 @@ export function Shell({ children }: { children: ReactNode }) {
               <MarkHome className={`nav-icon size-4 ${path === "/" ? "text-lime" : ""}`} />
               Home
             </Link>
-            <button
-              type="button"
-              onClick={() => {
-                newThread();
-                void navigate({ to: "/chat" });
-              }}
-              className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] font-bold text-fg hover:bg-raised/60"
-            >
-              <MarkPlus className="nav-icon size-4 text-muted" />
-              New session
-            </button>
+            {(() => {
+              const active = path.startsWith("/chat");
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    newThread();
+                    void navigate({ to: "/chat" });
+                  }}
+                  className={`group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] font-bold transition-colors ${
+                    active ? "text-fg" : "text-muted hover:bg-raised/60 hover:text-fg"
+                  }`}
+                >
+                  <MarkPlus className={`nav-icon size-4 ${active ? "text-lime" : ""}`} />
+                  New session
+                </button>
+              );
+            })()}
             <label className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-muted transition-colors hover:bg-raised/60 focus-within:text-fg">
               <MarkSearch className="size-4 shrink-0" />
               <input
@@ -387,19 +394,26 @@ export function Shell({ children }: { children: ReactNode }) {
               >
                 <MarkHome className="nav-icon size-4" />
               </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  newThread();
-                  void navigate({ to: "/chat" });
-                }}
-                aria-controls="app-sidebar"
-                aria-label="New session"
-                title="New session"
-                className="rounded-md p-2 text-muted transition-colors hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
-              >
-                <MarkPlus className="nav-icon size-4" />
-              </button>
+              {(() => {
+                const active = path.startsWith("/chat");
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      newThread();
+                      void navigate({ to: "/chat" });
+                    }}
+                    aria-controls="app-sidebar"
+                    aria-label="New session"
+                    title="New session"
+                    className={`rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${
+                      active ? "text-lime" : "text-muted hover:text-lime"
+                    }`}
+                  >
+                    <MarkPlus className={`nav-icon size-4 ${active ? "text-lime" : ""}`} />
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => setOpen(true)}
@@ -470,16 +484,23 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <div className="relative flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-2 overflow-x-auto border-b border-line px-3 py-2 md:hidden">
-          <button
-            type="button"
-            onClick={() => {
-              newThread();
-              void navigate({ to: "/chat" });
-            }}
-            className="shrink-0 rounded-md px-2 py-1.5 text-sm font-bold text-fg"
-          >
-            New
-          </button>
+          {(() => {
+            const active = path.startsWith("/chat");
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  newThread();
+                  void navigate({ to: "/chat" });
+                }}
+                className={`shrink-0 rounded-md px-2 py-1.5 text-sm font-bold ${
+                  active ? "text-fg" : "text-muted"
+                }`}
+              >
+                New
+              </button>
+            );
+          })()}
           <Link
             to="/"
             className={`shrink-0 rounded-md px-2 py-1.5 text-sm font-bold ${

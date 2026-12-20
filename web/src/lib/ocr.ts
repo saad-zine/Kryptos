@@ -1,7 +1,17 @@
-// Local OCR: images and scanned PDFs are read on this device with Tesseract.js.
-// Only the OCR language model is downloaded; the document never leaves the browser.
+// Local OCR: images and scanned PDFs are read on this device with Docling
+// (docling.rs-wasm + ONNX Runtime Web inside a Web Worker). Only the OCR
+// models are downloaded on first use (then cached offline); the document
+// never leaves the browser.
 
-import type { Worker } from "tesseract.js";
+import { abortError, doclingImage, doclingPage, type DoclingPhase } from "@/lib/docling";
+import { evaluateEmbeddedText, type EmbeddedTextItem } from "@/lib/ocr/pdf-text-quality";
+
+// pdf.js renders scanned pages at 2 px per PDF point, matching Docling's
+// coordinate contract and keeping page bitmaps small enough for a Web Worker.
+const PDF_RASTER_SCALE = 2;
+// Guard against enormous canvases on very large pages or images. The worker
+// preprocessing further normalizes the size (upscaling small screenshots).
+const MAX_CANVAS_EDGE = 4096;
 
 const OCR_IMAGE_EXTENSIONS = [
   "png",
@@ -26,8 +36,11 @@ export type OcrProgress = {
 };
 
 export type OcrOptions = {
+  // Kept for API compatibility. Docling uses the Latin PP-OCR model, which
+  // covers French, English and other European languages out of the box.
   lang?: string;
   onProgress?: (progress: OcrProgress) => void;
+  signal?: AbortSignal;
 };
 
 function extension(file: File) {
@@ -41,7 +54,7 @@ export function isImageFile(file: File) {
   );
 }
 
-function isPdfFile(file: File) {
+export function isPdfFile(file: File) {
   return extension(file) === "pdf" || file.type === "application/pdf";
 }
 
@@ -49,86 +62,86 @@ export function isOcrFile(file: File) {
   return isImageFile(file) || isPdfFile(file);
 }
 
-const STAGE_LABEL: Record<string, OcrStage> = {
-  "loading tesseract core": "loading",
-  "loading language traineddata": "loading",
-  "initializing tesseract": "loading",
-  "initializing api": "loading",
-  "recognizing text": "recognizing",
-};
-
-let workerPromise: Promise<Worker> | null = null;
-let workerLang = "";
-let listener: ((progress: OcrProgress) => void) | null = null;
-// One worker handles one image at a time, so recognition runs through a
-// queue. Several files arriving together (a multi-file drop, a burst of
-// pastes) would otherwise overwrite each other's image data.
-let queue: Promise<unknown> = Promise.resolve();
-
-function enqueue<T>(task: () => Promise<T>): Promise<T> {
-  const run = queue.then(task, task);
-  queue = run.catch(() => undefined);
-  return run;
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw abortError();
 }
 
-function mapTesseractProgress(status: string, progress: number): OcrProgress {
-  return { stage: STAGE_LABEL[status] ?? "recognizing", progress };
+function stageFor(phase: DoclingPhase): OcrStage {
+  return phase === "loading" ? "loading" : "recognizing";
 }
 
-async function getWorker(lang: string) {
-  if (!workerPromise || workerLang !== lang) {
-    const { createWorker } = await import("tesseract.js");
-    if (workerPromise) {
-      const stale = workerPromise;
-      workerPromise = null;
-      void stale.then((worker) => worker.terminate()).catch(() => undefined);
-    }
-    workerLang = lang;
-    workerPromise = createWorker(lang, 1, {
-      logger: (message) => {
-        listener?.(mapTesseractProgress(message.status, message.progress));
-      },
-    }).catch((error) => {
-      workerPromise = null;
-      workerLang = "";
-      throw error;
+function rgbaOf(image: ImageData): ArrayBuffer {
+  return image.data.buffer as ArrayBuffer;
+}
+
+async function imageText(file: File, options: OcrOptions = {}) {
+  const { onProgress, signal } = options;
+  throwIfAborted(signal);
+  onProgress?.({ stage: "loading", progress: 0 });
+  const phase = (p: DoclingPhase) =>
+    onProgress?.({
+      stage: stageFor(p),
+      progress: p === "loading" ? 0 : 0.5,
     });
-  }
-  return workerPromise;
-}
 
-async function recognize(
-  worker: Worker,
-  image: File | HTMLCanvasElement,
-  onProgress?: (p: OcrProgress) => void,
-) {
-  return enqueue(async () => {
-    listener = onProgress ?? null;
-    try {
-      const result = await worker.recognize(image);
-      return result.data.text;
-    } finally {
-      listener = null;
-    }
-  });
-}
+  // Decode through a canvas when the browser can: this applies the EXIF
+  // orientation, lets the worker preprocess pixels directly and gives Docling
+  // the RGBA buffer without a second image decode inside wasm.
+  const page = await fileToPage(file);
+  throwIfAborted(signal);
+  const text = page
+    ? await doclingPage(page.pixels, page.width, page.height, 1, file.name, phase, signal)
+    : await doclingImage(await file.arrayBuffer(), file.name, phase, signal);
 
-async function imageText(file: File, worker: Worker, onProgress?: (p: OcrProgress) => void) {
-  onProgress?.({ stage: "recognizing", progress: 0 });
-  const text = await recognize(worker, file, onProgress);
   onProgress?.({ stage: "recognizing", progress: 1 });
   return text;
+}
+
+async function fileToPage(file: File) {
+  let bitmap: ImageBitmap;
+  try {
+    // `from-image` applies EXIF orientation for phone photos (no sideways
+    // pages reaching OCR).
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    // Formats the browser can't decode still go to Docling's image decoder.
+    return null;
+  }
+
+  try {
+    const sourceWidth = bitmap.width;
+    const sourceHeight = bitmap.height;
+    if (sourceWidth === 0 || sourceHeight === 0) return null;
+
+    const longest = Math.max(sourceWidth, sourceHeight);
+    const scale = longest > MAX_CANVAS_EDGE ? MAX_CANVAS_EDGE / longest : 1;
+    const width = Math.max(1, Math.round(sourceWidth * scale));
+    const height = Math.max(1, Math.round(sourceHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const image = ctx.getImageData(0, 0, width, height);
+    return { pixels: rgbaOf(image), width, height };
+  } finally {
+    bitmap.close();
+  }
 }
 
 type PdfDocument = {
   numPages: number;
   getPage: (page: number) => Promise<{
     getViewport: (options: { scale: number }) => { width: number; height: number };
-    getTextContent: () => Promise<{ items: ({ str?: string } | undefined)[] }>;
+    getTextContent: () => Promise<{ items: EmbeddedTextItem[] }>;
     render: (params: {
       canvas: HTMLCanvasElement;
       viewport: { width: number; height: number };
     }) => { promise: Promise<void> };
+    cleanup?: () => void;
   }>;
 };
 
@@ -148,25 +161,15 @@ async function loadPdf(file: File): Promise<PdfHandle> {
   return { document, destroy: () => task.destroy() };
 }
 
-function pageText(items: { str?: string }[]) {
-  return items
-    .map((item) => (item.str ? `${item.str} ` : ""))
-    .join("")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-async function pdfText(
-  file: File,
-  getTesseract: () => Promise<Worker>,
-  onProgress?: (p: OcrProgress) => void,
-) {
+async function pdfText(file: File, options: OcrOptions = {}) {
+  const { onProgress, signal } = options;
+  throwIfAborted(signal);
   const { document: pdf, destroy } = await loadPdf(file);
   const pages: string[] = [];
 
   try {
     for (let index = 1; index <= pdf.numPages; index += 1) {
+      throwIfAborted(signal);
       const at = (fraction: number) => ({
         progress: fraction,
         page: index,
@@ -175,29 +178,53 @@ async function pdfText(
       onProgress?.({ stage: "extracting", ...at((index - 1) / pdf.numPages) });
       const page = await pdf.getPage(index);
 
-      const embedded = pageText((await page.getTextContent()).items as { str?: string }[]);
-      if (embedded.length >= 24) {
-        pages.push(embedded);
+      // Judge the embedded layer on character/word quality, not just length:
+      // a corrupt font mapping can produce plenty of garbage characters.
+      const embedded = evaluateEmbeddedText((await page.getTextContent()).items);
+      if (embedded.quality.usable) {
+        pages.push(embedded.text);
         onProgress?.({ stage: "extracting", ...at(index / pdf.numPages) });
+        page.cleanup?.();
         continue;
       }
 
+      throwIfAborted(signal);
       onProgress?.({ stage: "rendering", ...at((index - 1) / pdf.numPages) });
-      const viewport = page.getViewport({ scale: 2 });
+      const base = page.getViewport({ scale: 1 });
+      const longestEdge = Math.max(base.width, base.height);
+      let scale = PDF_RASTER_SCALE;
+      if (longestEdge > 0) scale = Math.min(scale, MAX_CANVAS_EDGE / longestEdge);
+      const viewport = page.getViewport({ scale });
       const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
+      canvas.width = Math.max(1, Math.ceil(viewport.width));
+      canvas.height = Math.max(1, Math.ceil(viewport.height));
       await page.render({ canvas, viewport }).promise;
+      page.cleanup?.();
 
-      const worker = await getTesseract();
-      const scanned = await recognize(worker, canvas, (progress) =>
-        onProgress?.({
-          ...progress,
-          stage: progress.stage === "recognizing" ? "recognizing" : "rendering",
-          progress: (index - 1 + progress.progress) / pdf.numPages,
-          page: index,
-          pages: pdf.numPages,
-        }),
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("Couldn't render that PDF page.");
+      const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = rgbaOf(image);
+      const width = canvas.width;
+      const height = canvas.height;
+      // Release the backing store before OCR runs on the worker.
+      canvas.width = 0;
+      canvas.height = 0;
+
+      const scanned = await doclingPage(
+        pixels,
+        width,
+        height,
+        scale,
+        `${file.name} page ${index}`,
+        (phase) =>
+          onProgress?.({
+            stage: stageFor(phase),
+            progress: (index - 1 + (phase === "loading" ? 0.1 : 0.6)) / pdf.numPages,
+            page: index,
+            pages: pdf.numPages,
+          }),
+        signal,
       );
       pages.push(scanned.trim());
       onProgress?.({ stage: "recognizing", ...at(index / pdf.numPages) });
@@ -210,15 +237,8 @@ async function pdfText(
 }
 
 export async function ocrFile(file: File, options: OcrOptions = {}) {
-  const lang = options.lang ?? "eng";
-  const getTesseract = () => getWorker(lang);
-
-  if (isPdfFile(file)) return pdfText(file, getTesseract, options.onProgress);
-
-  options.onProgress?.({ stage: "loading", progress: 0 });
-  const worker = await getTesseract();
-  options.onProgress?.({ stage: "loading", progress: 1 });
-  return imageText(file, worker, options.onProgress);
+  if (isPdfFile(file)) return pdfText(file, options);
+  return imageText(file, options);
 }
 
 export function ocrStageLabel(stage: OcrStage, page?: number, pages?: number) {

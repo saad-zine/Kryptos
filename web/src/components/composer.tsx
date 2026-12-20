@@ -8,8 +8,9 @@ import { PageDropOverlay } from "@/components/composer/page-drop-overlay";
 import { pastedImages } from "@/components/composer/paste";
 import { MarkIncognito } from "@/components/marks";
 import { queueDraft } from "@/lib/draft";
+import { isAbortError } from "@/lib/docling";
 import { extractText, readable } from "@/lib/files";
-import { ocrStageLabel } from "@/lib/ocr";
+import { isImageFile, ocrStageLabel } from "@/lib/ocr";
 import { eventMatchesShortcut, prettyShortcut } from "@/lib/shortcuts";
 import { useVault, type Attachment } from "@/lib/store";
 
@@ -34,6 +35,7 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
   const addFilesRef = useRef(addFiles);
   addFilesRef.current = addFiles;
   const pasteIndexRef = useRef(1);
+  const ocrRequest = useRef<AbortController | null>(null);
   const strict = useVault((s) => s.strict);
   const setStrict = useVault((s) => s.setStrict);
   const shortcut = useVault((s) => s.anonymizeShortcut);
@@ -51,6 +53,12 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
   }, [isAutoAnonymize]);
 
   useEffect(() => {
+    return () => {
+      ocrRequest.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || !eventMatchesShortcut(e, shortcut)) return;
       e.preventDefault();
@@ -59,6 +67,22 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [shortcut]);
+
+  // Clean up preview URLs for removed attachments
+  const prevAttachmentsRef = useRef<Attachment[]>([]);
+  useEffect(() => {
+    const prev = prevAttachmentsRef.current;
+    const removed = prev.filter((p) => !attachments.some((a) => a.id === p.id));
+    removed.forEach((a) => {
+      if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+    });
+    prevAttachmentsRef.current = attachments;
+    return () => {
+      attachments.forEach((a) => {
+        if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+      });
+    };
+  }, [attachments]);
 
   useEffect(() => {
     let depth = 0;
@@ -104,23 +128,40 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
       if (initialError) setFileError(initialError);
       return;
     }
+    ocrRequest.current?.abort();
+    const controller = new AbortController();
+    ocrRequest.current = controller;
     const next: Attachment[] = [];
     let error = initialError;
     setOcrNote("");
-    for (const file of list) {
-      const problem = readable(file);
-      if (problem) { error = problem; continue; }
-      try {
-        const text = await extractText(file, (progress) => {
-          setOcrNote(`${file.name} · ${ocrStageLabel(progress.stage, progress.page, progress.pages)}`);
-        });
-        next.push({ id: Math.random().toString(36).slice(2, 10), name: file.name, size: file.size, text });
-      } catch (err) {
-        error = err instanceof Error ? err.message : "Couldn't read that file.";
-      } finally {
+    try {
+      for (const file of list) {
+        if (controller.signal.aborted) break;
+        const problem = readable(file);
+        if (problem) { error = problem; continue; }
+        try {
+          const text = await extractText(
+            file,
+            (progress) => {
+              if (ocrRequest.current !== controller) return;
+              setOcrNote(`${file.name} · ${ocrStageLabel(progress.stage, progress.page, progress.pages)}`);
+            },
+            controller.signal,
+          );
+          const previewUrl = isImageFile(file) ? URL.createObjectURL(file) : undefined;
+          next.push({ id: Math.random().toString(36).slice(2, 10), name: file.name, size: file.size, text, file, previewUrl });
+        } catch (err) {
+          if (isAbortError(err)) break;
+          error = err instanceof Error ? err.message : "Couldn't read that file.";
+        }
+      }
+    } finally {
+      if (ocrRequest.current === controller) {
+        ocrRequest.current = null;
         setOcrNote("");
       }
     }
+    if (controller.signal.aborted) return;
     if (next.length > 0) {
       setAttachments((prev) => [...prev, ...next].slice(0, 6));
       // The file is attached now, so the drop panel has nothing left to do.
@@ -194,7 +235,22 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
               attachments={attachments}
               onRemove={(id) => setAttachments((prev) => prev.filter((f) => f.id !== id))}
             />
-            {ocrNote && <p role="status" className="mb-2 text-[11px] text-muted">{ocrNote}…</p>}
+            {ocrNote && (
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted">
+                <p role="status">{ocrNote}…</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    ocrRequest.current?.abort();
+                    ocrRequest.current = null;
+                    setOcrNote("");
+                  }}
+                  className="shrink-0 text-fg transition-colors hover:text-muted"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
             {fileError && <p role="alert" className="mb-2 text-[11px] text-danger">{fileError}</p>}
             <textarea
               value={value}

@@ -13,18 +13,38 @@ requires-python = ">=3.11"
 dependencies = [
     "transformers>=5.19",
     "torch",
+    "easyocr>=1.7.2",
+    "rapidocr-onnxruntime>=1.4.4",
     "faker",
     "numpy",
+    "opencv-python-headless>=4.9",
+    "fpdf2>=2.7",
+    "pymupdf>=1.24",
+    "pillow>=10",
 ]
 
 [project.optional-dependencies]
+api = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+]
 dev = [
     "ruff",
     "pytest",
+    "httpx",
+    "fastapi>=0.115",
+    "python-multipart>=0.0.9",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.uv]
+# rapidocr-onnxruntime depends on opencv-python, but this project installs
+# opencv-python-headless (same ``cv2`` module). Overriding the requirement to
+# an impossible marker keeps a single OpenCV build in the environment.
+override-dependencies = ["opencv-python; python_version < '0'"]
 
 [tool.ruff]
 target-version = "py311"
@@ -41,3 +61,7 @@ known-first-party = ["anonymizer"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q --tb=short"
+markers = [
+    "slow: tests that load a real OCR model or run full inference",
+    "integration: tests that need an external model or dataset",
+]
