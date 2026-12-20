@@ -16,6 +16,7 @@ and HTTP download are all checked for every required combination:
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -392,8 +393,17 @@ def test_blocks_with_different_orientations(tmp_path):
 
     base = Image.new("RGB", (660, 440), (255, 255, 255))
     face = BBox(470, 250, 600, 380)
-    font_path = "C:/Windows/Fonts/arial.ttf"
-    font = ImageFont.truetype(font_path, 28)
+    font = None
+    for font_path in (
+        "C:/Windows/Fonts/arial.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+    ):
+        if Path(font_path).exists():
+            font = ImageFont.truetype(font_path, 28)
+            break
+    if font is None:
+        font = ImageFont.load_default(size=28)
     blocks: list[OcrBlock] = []
     specs = [
         ("Rapport annuel 2026", 12.0, (30, 40), "fr"),
