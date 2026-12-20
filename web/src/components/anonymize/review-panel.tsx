@@ -58,6 +58,7 @@ export function FilterChips({
   query,
   onQuery,
   onBulk,
+  onAll,
   onReset,
 }: {
   entities: DocumentEntity[];
@@ -68,6 +69,7 @@ export function FilterChips({
   query: string;
   onQuery: (value: string) => void;
   onBulk: (enabled: boolean) => void;
+  onAll: (enabled: boolean) => void;
   onReset: () => void;
 }) {
   const kinds = kindCounts(entities);
@@ -167,6 +169,21 @@ export function FilterChips({
         >
           Reset
         </button>
+        <span aria-hidden className="mx-0.5 h-4 w-px bg-line/70" />
+        <button
+          type="button"
+          onClick={() => onAll(true)}
+          className="rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-bold text-fg transition-colors hover:bg-raised"
+        >
+          Show all
+        </button>
+        <button
+          type="button"
+          onClick={() => onAll(false)}
+          className="rounded-lg border border-line px-2.5 py-1.5 text-[11px] font-bold text-fg transition-colors hover:bg-raised"
+        >
+          Hide all
+        </button>
       </div>
     </div>
   );
@@ -183,6 +200,7 @@ export function ReviewPanel({
   query,
   onQuery,
   onBulk,
+  onAll,
   onReset,
   onToggleEntity,
   onToggleOccurrence,
@@ -204,6 +222,7 @@ export function ReviewPanel({
   query: string;
   onQuery: (value: string) => void;
   onBulk: (enabled: boolean) => void;
+  onAll: (enabled: boolean) => void;
   onReset: () => void;
   onToggleEntity: (entity: DocumentEntity) => void;
   onToggleOccurrence: (entity: DocumentEntity, occurrenceId: string) => void;
@@ -241,9 +260,10 @@ export function ReviewPanel({
         query={query}
         onQuery={onQuery}
         onBulk={onBulk}
+        onAll={onAll}
         onReset={onReset}
       />
-      {review.pages.length > 1 && (
+      {review.pages.length > 1 && !preview && (
         <div
           className="flex flex-wrap items-center gap-1.5 border-b border-line/60 px-4 py-2"
           role="tablist"

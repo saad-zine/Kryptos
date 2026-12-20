@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CornerDownLeft, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GroqPanel } from "@/components/anonymize/groq-panel";
-import { ImageReview } from "@/components/anonymize/image-review";
+import { PageReview } from "@/components/anonymize/page-review";
 import { ReviewPanel } from "@/components/anonymize/review-panel";
 import { MarkFileText, MarkUpload } from "@/components/marks";
 import { downloadBlob } from "@/lib/blur";
@@ -30,6 +30,7 @@ import {
 } from "@/lib/history-sanitize";
 import {
   analyzeDocument,
+  buildPageTextMap,
   makeRecordForAnalyzed,
   sourceKindFor,
   type AnalyzedDocument,
@@ -40,7 +41,7 @@ import {
   removeManualRegion,
 } from "@/lib/document-image";
 import { renderDocumentOutput } from "@/lib/document-render";
-import { saveDocument } from "@/lib/document-store";
+import { getDocumentBundle, saveDocument } from "@/lib/document-store";
 import { isAbortError } from "@/lib/docling";
 import { isImageFile, isOcrFile, isPdfFile, ocrStageLabel } from "@/lib/ocr";
 import {
@@ -66,7 +67,13 @@ import {
 } from "@/lib/review";
 import { useVault } from "@/lib/store";
 
-export const Route = createFileRoute("/anonymize")({ component: Anonymize });
+export const Route = createFileRoute("/anonymize")({
+  validateSearch: (search: Record<string, unknown>): { document?: string } => {
+    const document = typeof search.document === "string" ? search.document : undefined;
+    return document ? { document } : {};
+  },
+  component: Anonymize,
+});
 
 type RunPhase = "rules" | "done" | "cancelled";
 
@@ -77,8 +84,6 @@ type DocumentRun = {
   fileName: string;
   recordId: string;
 };
-
-const NO_DISABLED: string[] = [];
 
 type AnonymizeRun = {
   /** Source text this run belongs to; stale runs are never applied to new text. */
@@ -113,6 +118,10 @@ function Anonymize() {
   const [saving, setSaving] = useState(false);
   const [rendering, setRendering] = useState(false);
   const [historyNote, setHistoryNote] = useState("");
+  const [reopenId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("document");
+  });
 
   const strict = useVault((s) => s.strict);
   const threshold = useVault((s) => s.threshold);
@@ -185,6 +194,109 @@ function Anonymize() {
     setPdfPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [pdfResult]);
+
+  // Re-open a saved History document with its original and reviewed selection.
+  // Only documents that opted in to keeping originals have the page text and
+  // original blob needed to redraw the source page locally.
+  useEffect(() => {
+    if (!reopenId) return;
+    let live = true;
+    void (async () => {
+      try {
+        const bundle = await getDocumentBundle(reopenId);
+        if (!live) return;
+        if (!bundle) {
+          setFileError("That saved document is no longer in history.");
+          return;
+        }
+        if (!bundle.original || !bundle.record.originalRetained) {
+          setFileError(
+            "This saved document did not keep its original, so it cannot be reopened for page review.",
+          );
+          return;
+        }
+        const pages = bundle.pages;
+        const pageMaps = pages.map((page) => buildPageTextMap(page.text));
+        const pageText = pageMaps.map((map) => map.text);
+        const text = pageText.filter(Boolean).join("\n\n");
+        const textPageOffsets: AnalyzedDocument["textPageOffsets"] = [];
+        let cursor = 0;
+        pageText.forEach((value, index) => {
+          if (!value) return;
+          if (cursor > 0) cursor += 2;
+          textPageOffsets.push({ page: index, start: cursor, end: cursor + value.length });
+          cursor += value.length;
+        });
+        const analysis: AnalyzedDocument = {
+          sourceKind: bundle.record.sourceKind === "image" ? "image" : "pdf",
+          pageCount: pages.length,
+          pages,
+          text,
+          pageText,
+          pageMaps,
+          textPageOffsets,
+        };
+        const file = new File([bundle.original], bundle.record.name, {
+          type: bundle.record.mime || bundle.original.type || "application/octet-stream",
+        });
+        const entities = bundle.entities;
+        const hits: Hit[] = entities.map((entity) => {
+          const occurrence = entity.occurrences[0];
+          const source = occurrence?.source;
+          return {
+            token: entity.token,
+            value: entity.value,
+            kind: entity.kind,
+            score: occurrence?.score,
+            source:
+              source === "model" || source === "groq" || source === "regex"
+                ? source
+                : undefined,
+          };
+        });
+        setSource(text);
+        setFile(file);
+        setFileName(bundle.record.name);
+        setFileSize(file.size);
+        setPreviewUrl(URL.createObjectURL(file));
+        setFileError("");
+        setLogged(false);
+        setHistoryNote("");
+        setAnalyzing(false);
+        setDocumentProgress("");
+        setRun({
+          text,
+          threshold: useVault.getState().threshold,
+          ner: {
+            entities: [],
+            local: null,
+            groq: null,
+            model: "saved review",
+            device: "browser",
+            ms: 0,
+            online: true,
+          },
+          phase: "done",
+          document: {
+            analysis,
+            hits,
+            entities,
+            fileName: bundle.record.name,
+            recordId: bundle.record.id,
+          },
+        });
+      } catch (err) {
+        if (live) {
+          setFileError(
+            err instanceof Error ? err.message : "Could not reopen the saved document.",
+          );
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [reopenId]);
 
   function cancelPending() {
     abortRef.current?.abort();
@@ -495,6 +607,10 @@ function Anonymize() {
 
   function bulkSelection(enabled: boolean) {
     updateOverrides((current) => bulkSetEnabled(current, visibleEntities, enabled));
+  }
+
+  function allSelection(enabled: boolean) {
+    updateOverrides((current) => bulkSetEnabled(current, reviewEntities, enabled));
   }
 
   function resetSelection() {
@@ -1345,6 +1461,7 @@ function Anonymize() {
               query={query}
               onQuery={setQuery}
               onBulk={bulkSelection}
+              onAll={allSelection}
               onReset={resetSelection}
               onToggleEntity={toggleEntitySelection}
               onToggleOccurrence={toggleOccurrenceSelection}
@@ -1355,15 +1472,21 @@ function Anonymize() {
               showOriginals={showOriginals}
               busy={analyzing || rendering || saving}
               preview={
-                isImageDocument && documentRun && file && documentRun.analysis.pages[0] ? (
-                  <ImageReview
+                documentRun && file ? (
+                  <PageReview
                     file={file}
-                    page={documentRun.analysis.pages[0]}
+                    pages={documentRun.analysis.pages}
                     entities={selectedEntities}
-                    disabled={NO_DISABLED}
+                    activePage={Math.min(
+                      activePage,
+                      Math.max(0, documentRun.analysis.pages.length - 1),
+                    )}
+                    onPageChange={setActivePage}
+                    selectedOccurrenceId={selectedOccurrenceId}
+                    onSelectOccurrence={selectOccurrence}
                     busy={analyzing || rendering || saving}
-                    onAddManual={addManualBox}
-                    onRemoveManual={removeManualBox}
+                    onAddManual={isImageDocument ? addManualBox : undefined}
+                    onRemoveManual={isImageDocument ? removeManualBox : undefined}
                   />
                 ) : undefined
               }

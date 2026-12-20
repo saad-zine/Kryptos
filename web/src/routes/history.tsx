@@ -242,6 +242,16 @@ function DocumentDetail({ id, onDelete }: { id: string; onDelete: () => void }) 
           >
             <RefreshCw className="size-4" />
           </button>
+          {record.originalRetained && bundle.original && bundle.entities.length > 0 && (
+            <Link
+              to="/anonymize"
+              search={{ document: record.id }}
+              className="inline-flex items-center gap-2 rounded-full border border-line/70 px-4 py-2 text-sm text-fg transition-colors hover:border-muted hover:bg-raised/60"
+            >
+              <Eye className="size-4" />
+              Open in review
+            </Link>
+          )}
           <button
             type="button"
             disabled={!bundle.output}
@@ -426,7 +436,7 @@ function EntityMapping({
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 px-4 py-3">
         <h3 className="text-sm font-medium text-fg">Entity mapping</h3>
         <span className="text-[11px] text-faint">
-          {entities.length} values · {totalOccurrences(entities)} occurrences
+          {entities.length} values · {totalOccurrences(entities)} occurrences · saved selection
         </span>
       </header>
       <div className="overflow-x-auto">
@@ -436,6 +446,7 @@ function EntityMapping({
               <th className="px-4 py-2 font-medium">Kind</th>
               <th className="px-4 py-2 font-medium">Original</th>
               <th className="px-4 py-2 font-medium">Token</th>
+              <th className="px-4 py-2 font-medium">Selection</th>
               <th className="px-4 py-2 text-right font-medium">Occurrences</th>
               <th className="px-4 py-2 text-right font-medium">Hidden</th>
             </tr>
@@ -463,6 +474,26 @@ function EntityMapping({
                     )}
                   </td>
                   <td className="px-4 py-2.5 font-mono text-[11px] text-lime">{entity.token}</td>
+                  <td className="px-4 py-2.5">
+                    <span className="flex flex-wrap gap-1">
+                      {entity.occurrences.map((occurrence, index) => (
+                        <span
+                          key={occurrence.id}
+                          title={`Page ${occurrence.page + 1} · ${
+                            occurrence.enabled ? "hidden" : "shown in clear"
+                          }`}
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                            occurrence.enabled
+                              ? "bg-lime/15 text-lime"
+                              : "bg-raised text-faint"
+                          }`}
+                        >
+                          #{index + 1}
+                          {occurrence.page > 0 ? ` p${occurrence.page + 1}` : ""}
+                        </span>
+                      ))}
+                    </span>
+                  </td>
                   <td className="px-4 py-2.5 text-right text-muted tabular-nums">
                     {total}
                   </td>

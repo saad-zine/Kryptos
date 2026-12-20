@@ -1,13 +1,32 @@
 import type { ComponentType } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { DocumentBundle } from "@/lib/document-model";
 import { extractText } from "@/lib/files";
+import { getDocumentBundle } from "@/lib/document-store";
 import { Route } from "@/routes/anonymize";
 import { useVault } from "@/lib/store";
 
 vi.mock("@/lib/relay", () => ({
   relayGroqDetect: vi.fn(async () => ({ ok: true, entities: [], model: "" })),
   relayModels: vi.fn(async () => ({ ok: true, models: [] })),
+}));
+
+vi.mock("@/lib/document-store", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/document-store")>(
+    "@/lib/document-store",
+  );
+  return { ...actual, getDocumentBundle: vi.fn(), saveDocument: vi.fn() };
+});
+
+vi.mock("@/lib/page-preview", () => ({
+  renderPagePreviews: vi.fn(async (_file: Blob, page: { index: number }) => ({
+    original: { url: `original-${page.index}`, width: 600, height: 800 },
+    anonymized: { url: `anonymized-${page.index}`, width: 600, height: 800 },
+    base: {},
+    width: 600,
+    height: 800,
+  })),
 }));
 
 vi.mock("@/lib/files", async () => {
@@ -67,6 +86,8 @@ beforeEach(() => {
   extractDeferred = [];
   writeText = vi.fn(async () => undefined);
   resetStore();
+  window.history.replaceState({}, "", "/");
+  vi.mocked(getDocumentBundle).mockReset();
   vi.mocked(extractText).mockReset();
   vi.mocked(extractText).mockImplementation(
     () =>
@@ -353,6 +374,33 @@ it.each([
   expect(document.body.textContent).not.toMatch(pattern);
 });
 
+it("hides and shows every detection regardless of the active filter", async () => {
+  await startAnalysis();
+  await act(async () => {
+    detectDeferred[0].resolve({ model: "local-model", device: "cpu", ms: 5, entities: [] });
+  });
+  await waitFor(() => expect(document.body.textContent).toContain("Model complete"));
+  const output = () => screen.getByLabelText("Reviewed anonymized output");
+  expect(within(output()).getByText("[[EMAIL_1]]")).toBeTruthy();
+  expect(within(output()).getByText("[[CARD_1]]")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /^Email\b/ }));
+  expect(screen.queryByLabelText("Include 4242 4242 4242 4242")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Hide all" }));
+  await waitFor(() => expect(within(output()).queryByText("[[EMAIL_1]]")).toBeNull());
+  expect(within(output()).queryByText("[[CARD_1]]")).toBeNull();
+  expect(
+    (screen.getByLabelText("Include user@example.test") as HTMLInputElement).checked,
+  ).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+  await waitFor(() => expect(within(output()).getByText("[[EMAIL_1]]")).toBeTruthy());
+  expect(within(output()).getByText("[[CARD_1]]")).toBeTruthy();
+  expect(
+    (screen.getByLabelText("Include user@example.test") as HTMLInputElement).checked,
+  ).toBe(true);
+});
+
 it("filters detections by kind and source", async () => {
   await startAnalysis();
   await act(async () => {
@@ -414,4 +462,86 @@ it("loads OCR text when the source was not edited meanwhile", async () => {
       "OCR late text",
     ),
   );
+});
+
+it("reopens a saved history document with its persisted page selection", async () => {
+  window.history.replaceState({}, "", "/anonymize?document=doc-1");
+  const text = "Email amina@example.test.";
+  const bundle: DocumentBundle = {
+    record: {
+      id: "doc-1",
+      name: "saved.pdf",
+      mime: "application/pdf",
+      size: 2048,
+      sourceKind: "pdf",
+      pageCount: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      status: "ready",
+      keepOriginal: true,
+      originalRetained: true,
+      hasOutput: true,
+      entityCount: 1,
+    },
+    pages: [
+      {
+        index: 0,
+        width: 600,
+        height: 800,
+        kind: "digital",
+        text: [
+          {
+            text,
+            rect: { x: 0, y: 0, width: 1, height: 0.05 },
+            source: "embedded",
+          },
+        ],
+        images: [],
+      },
+    ],
+    entities: [
+      {
+        id: "[[EMAIL_1]]",
+        token: "[[EMAIL_1]]",
+        kind: "EMAIL",
+        value: "amina@example.test",
+        occurrences: [
+          {
+            id: "occ-1",
+            page: 0,
+            rects: [{ x: 0.1, y: 0.1, width: 0.3, height: 0.05 }],
+            enabled: true,
+            source: "regex",
+            score: 0.9,
+          },
+        ],
+      },
+    ],
+    original: new Blob(["pdf"], { type: "application/pdf" }),
+  };
+  vi.mocked(getDocumentBundle).mockResolvedValue(bundle);
+
+  render(<Anonymize />);
+  await waitFor(() =>
+    expect((screen.getByLabelText("Source text") as HTMLTextAreaElement).value).toBe(text),
+  );
+  expect(
+    (screen.getByLabelText("Include amina@example.test") as HTMLInputElement).checked,
+  ).toBe(true);
+  expect(screen.getByLabelText("Reviewed anonymized output").textContent).toContain(
+    "[[EMAIL_1]]",
+  );
+  await waitFor(() =>
+    expect(screen.getByAltText("Original page 1").getAttribute("src")).toBe("original-0"),
+  );
+  expect(
+    screen.getByRole("button", {
+      name: "Select amina@example.test occurrence 1 on page 1",
+    }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", {
+      name: "Select [[EMAIL_1]] occurrence 1 on page 1",
+    }),
+  ).toBeTruthy();
 });
