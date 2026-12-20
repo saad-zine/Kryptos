@@ -2,17 +2,18 @@
 //
 // Detection runs page by page (so Groq/local limits stay per page and page
 // boundaries are preserved), while the token ledger is shared across pages so
-// the same value gets one stable token. Each hit is mapped back to normalized
-// page boxes through the page text map.
+// the same value gets one stable token. Each detected span is mapped back to
+// normalized page boxes through the page text map, and keeps its character
+// range so the review UI can render a page-based side-by-side copy.
 
 import {
   anonymize,
   applySelection,
   type Hit,
-  type HitSource,
+  type HitMatch,
 } from "@/lib/anonymize";
 import type { DocumentEntity, EntityOccurrence } from "@/lib/document-model";
-import { detectPii, type GroqConfig } from "@/lib/detect";
+import { detectPii, type DetectFailure, type GroqConfig } from "@/lib/detect";
 import { rectsForRange, type PageTextMap } from "@/lib/page-text";
 import type { AnalyzedDocument } from "@/lib/pdf-pipeline";
 
@@ -33,36 +34,46 @@ export type AnonymizedDocument = {
   /** Per-page hits actually present in the page copy. */
   pageHits: Hit[];
   hits: Hit[];
+  /** Why the local model produced no spans, when it was unavailable. */
+  localFailure?: DetectFailure;
+  /** Why the opted-in Groq scan failed, when it did. */
+  groqFailure?: string;
+  /** Whether Groq was configured for this run. */
+  groqConfigured?: boolean;
 };
 
-function occurrencesForHit(
+function hitForMatch(match: HitMatch, known: Map<string, Hit>): Hit {
+  return (
+    known.get(match.token) ?? {
+      token: match.token,
+      value: match.value,
+      kind: match.kind,
+      score: match.score,
+      source: match.source,
+    }
+  );
+}
+
+function occurrencesForPage(
   pageIndex: number,
-  pageText: string,
   map: PageTextMap,
-  hit: Hit,
+  matches: HitMatch[],
   disabled: Set<string>,
+  entity: DocumentEntity,
 ): EntityOccurrence[] {
-  const occurrences: EntityOccurrence[] = [];
-  const needle = hit.value;
-  if (!needle) return occurrences;
-  let cursor = 0;
-  let count = 0;
-  while (cursor <= pageText.length) {
-    const at = pageText.indexOf(needle, cursor);
-    if (at < 0) break;
-    const rects = rectsForRange(map, at, at + needle.length);
-    occurrences.push({
-      id: `${hit.token}-${pageIndex + 1}-${count + 1}`,
+  return matches.map((match) => {
+    const onPage = entity.occurrences.filter((item) => item.page === pageIndex).length;
+    return {
+      id: `${match.token}-${pageIndex + 1}-${onPage + 1}`,
       page: pageIndex,
-      rects,
-      enabled: !disabled.has(hit.token),
-      source: hit.source as HitSource | undefined,
-      score: hit.score,
-    });
-    count += 1;
-    cursor = at + Math.max(1, needle.length);
-  }
-  return occurrences;
+      rects: rectsForRange(map, match.start, match.end),
+      enabled: !disabled.has(match.token),
+      source: match.source,
+      score: match.score,
+      start: match.start,
+      end: match.end,
+    };
+  });
 }
 
 export async function anonymizeAnalyzedDocument(
@@ -77,6 +88,9 @@ export async function anonymizeAnalyzedDocument(
   const pageOutputs: string[] = [];
   const allPageHits: Hit[] = [];
   const seenTokens = new Set<string>();
+  let localFailure: DetectFailure | undefined;
+  let groqFailure: string | undefined;
+  let groqConfigured = false;
 
   for (const page of analysis.pages) {
     if (options.signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
@@ -94,6 +108,9 @@ export async function anonymizeAnalyzedDocument(
       signal: options.signal,
     });
     if (options.signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
+    localFailure = localFailure ?? bundle.localFailure;
+    groqFailure = groqFailure ?? bundle.groqFailure;
+    groqConfigured = groqConfigured || Boolean(bundle.groqConfigured);
 
     options.onProgress?.({
       page: page.index + 1,
@@ -102,16 +119,12 @@ export async function anonymizeAnalyzedDocument(
     });
     const result = anonymize(pageText, prior, strict, bundle.entities);
     prior = result.hits;
-    // Keep only hits whose token appears in this page's copy and whose value
-    // actually occurs in this page. This prevents stale ledger entries that
-    // share a token number from being shown as if they were detected here.
-    const pageHits = result.hits.filter(
-      (hit) => result.text.includes(hit.token) && pageText.includes(hit.value),
-    );
-    pageOutputs.push(applySelection(result.text, pageHits, options.disabled ?? []));
+    const known = new Map(result.hits.map((hit) => [hit.token, hit]));
+    const pageHits: Hit[] = [];
 
-    for (const hit of pageHits) {
-      const occurrences = occurrencesForHit(page.index, pageText, map, hit, disabled);
+    for (const match of result.occurrences) {
+      if (!match.value.trim()) continue;
+      const hit = hitForMatch(match, known);
       let entity = entitiesByToken.get(hit.token);
       if (!entity) {
         entity = {
@@ -123,12 +136,18 @@ export async function anonymizeAnalyzedDocument(
         };
         entitiesByToken.set(hit.token, entity);
       }
+      const occurrences = occurrencesForPage(page.index, map, [match], disabled, entity);
       entity.occurrences.push(...occurrences);
+      if (!pageHits.some((item) => item.token === hit.token)) pageHits.push(hit);
       if (!seenTokens.has(hit.token)) {
         seenTokens.add(hit.token);
         allPageHits.push(hit);
       }
     }
+
+    // Keep the baseline page copy in the same shape as the old pipeline: only
+    // spans that were actually detected on this page are replaced.
+    pageOutputs.push(applySelection(result.text, pageHits, options.disabled ?? []));
   }
 
   return {
@@ -136,5 +155,8 @@ export async function anonymizeAnalyzedDocument(
     pageOutputs,
     pageHits: allPageHits,
     hits: prior,
+    localFailure,
+    groqFailure,
+    groqConfigured,
   };
 }

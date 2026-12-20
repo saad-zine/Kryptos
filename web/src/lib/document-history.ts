@@ -9,6 +9,7 @@ import {
   documentSourceKind,
   newDocumentId,
   type DocumentBlobKind,
+  type DocumentEntity,
   type DocumentPage,
   type DocumentRecord,
   type DocumentSourceKind,
@@ -22,6 +23,8 @@ export type SaveAnonymizedPassInput = {
   anonymized: string;
   hits: Hit[];
   disabled: string[];
+  /** Reviewed entities (per-occurrence selection). Takes precedence over hits/disabled. */
+  entities?: DocumentEntity[];
   file?: File | null;
   keepOriginal: boolean;
   sourceKind?: DocumentSourceKind;
@@ -43,7 +46,7 @@ export async function saveAnonymizedPass(
   const now = Date.now();
   const sourceKind = input.sourceKind ?? documentSourceKind(input.file ?? null);
   const entities = sanitizeHistoryEntities(
-    buildDocumentEntities(input.hits, input.source, input.disabled),
+    input.entities ?? buildDocumentEntities(input.hits, input.source, input.disabled),
     input.keepOriginal,
   );
   const pages: DocumentPage[] = sanitizeHistoryPages(

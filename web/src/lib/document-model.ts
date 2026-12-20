@@ -57,6 +57,13 @@ export type EntityOccurrence = {
   enabled: boolean;
   source?: OccurrenceSource;
   score?: number;
+  /**
+   * Character range in the page's flat review text. This keeps the
+   * side-by-side review aligned with the exact detected span instead of
+   * re-guessing occurrences from the value string.
+   */
+  start?: number;
+  end?: number;
 };
 
 export type DocumentEntity = {
@@ -162,6 +169,8 @@ export function buildDocumentEntities(
         enabled: !off.has(hit.token),
         source: hit.source,
         score: hit.score,
+        start: at,
+        end: at + hit.value.length,
       });
       cursor = at + Math.max(1, hit.value.length);
     }

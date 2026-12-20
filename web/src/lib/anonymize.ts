@@ -88,6 +88,17 @@ export type Hit = {
   source?: HitSource;
 };
 
+/** One detected span in the source text, with its exact character range. */
+export type HitMatch = {
+  token: string;
+  value: string;
+  kind: EntityKind;
+  start: number;
+  end: number;
+  score?: number;
+  source?: HitSource;
+};
+
 /** A span produced outside this module (the fine-tuned model service or Groq). */
 export type NerSpan = {
   start: number;
@@ -571,7 +582,7 @@ export function anonymize(
   prior: Hit[] = [],
   strict = false,
   ner: NerSpan[] = [],
-): { text: string; hits: Hit[] } {
+): { text: string; hits: Hit[]; occurrences: HitMatch[] } {
   // Model spans first, longest-first so a full address beats a stray number
   // inside it.
   const modelSpans: Span[] = [];
@@ -677,6 +688,7 @@ export function anonymize(
   }
 
   const hits: Hit[] = [];
+  const occurrences: HitMatch[] = [];
   let out = "";
   let cursor = 0;
   for (const span of spans) {
@@ -702,6 +714,15 @@ export function anonymize(
       byValue.set(key, hit);
     }
     hits.push(hit);
+    occurrences.push({
+      token: hit.token,
+      value: hit.value,
+      kind: hit.kind,
+      start: span.start,
+      end: span.end,
+      score: hit.score,
+      source: hit.source,
+    });
     out += text.slice(cursor, span.start) + hit.token;
     cursor = span.end;
   }
@@ -715,7 +736,7 @@ export function anonymize(
     seen.add(k);
     unique.push(h);
   }
-  return { text: out, hits: unique };
+  return { text: out, hits: unique, occurrences };
 }
 
 export function restore(text: string, hits: Hit[]) {

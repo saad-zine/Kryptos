@@ -3,14 +3,13 @@ import { CornerDownLeft, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GroqPanel } from "@/components/anonymize/groq-panel";
 import { ImageReview } from "@/components/anonymize/image-review";
+import { ReviewPanel } from "@/components/anonymize/review-panel";
 import { MarkFileText, MarkUpload } from "@/components/marks";
 import { downloadBlob } from "@/lib/blur";
 import {
   SAMPLE,
   anonymize,
-  applySelection,
-  restore,
-  segments,
+  type EntityKind,
   type Hit,
 } from "@/lib/anonymize";
 import {
@@ -18,7 +17,9 @@ import {
   checkService,
   configuredGroq,
   detectPii,
+  resetOfflineCooldown,
   type DetectBundle,
+  type DetectFailure,
 } from "@/lib/detect";
 import { ACCEPT, extractText, formatSize, readable } from "@/lib/files";
 import { saveAnonymizedPass } from "@/lib/document-history";
@@ -48,6 +49,21 @@ import {
   type PdfAnonymizationResult,
 } from "@/lib/pdf-api";
 import { relayModels } from "@/lib/relay";
+import {
+  EMPTY_OVERRIDES,
+  buildExportState,
+  bulkSetEnabled,
+  entitiesFromHits,
+  filterEntities,
+  isEntityEnabled,
+  projectReview,
+  resetOverrides,
+  selectEntities,
+  toggleEntity,
+  toggleOccurrence,
+  type ReviewOverrides,
+  type ReviewSource,
+} from "@/lib/review";
 import { useVault } from "@/lib/store";
 
 export const Route = createFileRoute("/anonymize")({ component: Anonymize });
@@ -56,23 +72,13 @@ type RunPhase = "rules" | "done" | "cancelled";
 
 type DocumentRun = {
   analysis: AnalyzedDocument;
-  output: string;
   hits: Hit[];
   entities: DocumentEntity[];
   fileName: string;
   recordId: string;
 };
 
-function selectedEntitiesFor(run: DocumentRun, disabled: string[]): DocumentEntity[] {
-  const off = new Set(disabled);
-  return run.entities.map((entity) => ({
-    ...entity,
-    occurrences: entity.occurrences.map((occurrence) => ({
-      ...occurrence,
-      enabled: occurrence.enabled && !off.has(entity.token),
-    })),
-  }));
-}
+const NO_DISABLED: string[] = [];
 
 type AnonymizeRun = {
   /** Source text this run belongs to; stale runs are never applied to new text. */
@@ -81,6 +87,8 @@ type AnonymizeRun = {
   ner: DetectBundle | null;
   phase: RunPhase;
   document?: DocumentRun;
+  localFailure?: DetectFailure;
+  groqFailure?: string;
 };
 
 function Anonymize() {
@@ -116,7 +124,12 @@ function Anonymize() {
   const [analyzing, setAnalyzing] = useState(false);
   const [documentProgress, setDocumentProgress] = useState("");
   const [service, setService] = useState<"checking" | "online" | "offline">("checking");
-  const [disabled, setDisabled] = useState<string[]>([]);
+  const [overrides, setOverrides] = useState<ReviewOverrides>(EMPTY_OVERRIDES);
+  const [kindFilter, setKindFilter] = useState<EntityKind | "ALL">("ALL");
+  const [sourceFilter, setSourceFilter] = useState<ReviewSource | "ALL">("ALL");
+  const [query, setQuery] = useState("");
+  const [selectedOccurrenceId, setSelectedOccurrenceId] = useState<string | null>(null);
+  const [activePage, setActivePage] = useState(0);
   const [showOriginals, setShowOriginals] = useState(false);
   const [copied, setCopied] = useState(false);
   const [groqOpen, setGroqOpen] = useState(false);
@@ -180,10 +193,22 @@ function Anonymize() {
     setAnalyzing(false);
   }
 
+  function resetReview() {
+    setOverrides(EMPTY_OVERRIDES);
+    setKindFilter("ALL");
+    setSourceFilter("ALL");
+    setQuery("");
+    setSelectedOccurrenceId(null);
+    setActivePage(0);
+  }
+
   function resetAnalysis() {
     cancelPending();
+    ocrRequest.current?.abort();
+    ocrRequest.current = null;
+    setOcrBusy(false);
     setRun(null);
-    setDisabled([]);
+    resetReview();
     setShowOriginals(false);
     setCopied(false);
     setDocumentProgress("");
@@ -205,7 +230,8 @@ function Anonymize() {
     );
     setAnalyzing(true);
     setDocumentProgress("");
-    setDisabled([]);
+    resetOfflineCooldown();
+    resetReview();
     setShowOriginals(false);
     setCopied(false);
     setLogged(false);
@@ -258,7 +284,7 @@ function Anonymize() {
         });
         if (seq !== runSeq.current || controller.signal.aborted) return;
         const id = newDocumentId();
-        const output = detected.pageOutputs.join("\n\n");
+        const online = !detected.localFailure || Boolean(detected.groqConfigured && !detected.groqFailure);
         setSource(analysis.text);
         setRun({
           text: analysis.text,
@@ -270,19 +296,23 @@ function Anonymize() {
             model: "page pipeline",
             device: "browser",
             ms: 0,
-            online: true,
+            online,
+            localFailure: detected.localFailure,
+            groqFailure: detected.groqFailure,
+            groqConfigured: detected.groqConfigured,
           },
           phase: "done",
+          localFailure: detected.localFailure,
+          groqFailure: detected.groqFailure,
           document: {
             analysis,
-            output,
             hits: detected.pageHits,
             entities: detected.entities,
             fileName: fileName || "document",
             recordId: id,
           },
         });
-        setService("online");
+        setService(online ? "online" : "offline");
         setAnalyzing(false);
         setDocumentProgress("");
         abortRef.current = null;
@@ -322,7 +352,14 @@ function Anonymize() {
       ms: 0,
       online: false,
     };
-    setRun({ text, threshold: activeThreshold, ner: result, phase: "done" });
+    setRun({
+      text,
+      threshold: activeThreshold,
+      ner: result,
+      phase: "done",
+      localFailure: result.localFailure,
+      groqFailure: result.groqFailure,
+    });
     setService(result.online ? "online" : "offline");
     setAnalyzing(false);
     setDocumentProgress("");
@@ -369,28 +406,63 @@ function Anonymize() {
 
   const activeRun = run && run.text === source ? run : null;
   const documentRun = activeRun?.document ?? null;
-  // Keep the selected token boxes for the future renderer, but for now the
-  // saved text output is produced from the all-enabled copy minus disabled tokens.
-  const result = useMemo(
+  const result = useMemo(() => {
+    if (!activeRun) return null;
+    if (activeRun.document) {
+      return { hits: activeRun.document.hits, entities: activeRun.document.entities };
+    }
+    const res = anonymize(source, ledger, strict, activeRun.ner?.entities ?? []);
+    return {
+      hits: res.hits,
+      entities: entitiesFromHits(res.hits, res.occurrences, source),
+    };
+  }, [activeRun, ledger, source, strict]);
+  const reviewEntities = useMemo(() => result?.entities ?? [], [result]);
+  const localHits = useMemo(() => {
+    const tokens = new Set(reviewEntities.map((entity) => entity.token));
+    return (result?.hits ?? []).filter((hit) => tokens.has(hit.token));
+  }, [result, reviewEntities]);
+  const sourcePages = useMemo(() => {
+    if (!activeRun) return [];
+    if (activeRun.document) {
+      return activeRun.document.analysis.pageText.map((text, index) => ({ index, text }));
+    }
+    return [{ index: 0, text: source }];
+  }, [activeRun, source]);
+  const review = useMemo(
+    () => projectReview(sourcePages, reviewEntities, overrides),
+    [sourcePages, reviewEntities, overrides],
+  );
+  const reviewedText = review.text;
+  const enabledEntities = useMemo(
+    () => reviewEntities.filter((entity) => isEntityEnabled(entity, overrides)),
+    [reviewEntities, overrides],
+  );
+  const activeHits = useMemo(() => {
+    const tokens = new Set(enabledEntities.map((entity) => entity.token));
+    return localHits.filter((hit) => tokens.has(hit.token));
+  }, [enabledEntities, localHits]);
+  const visibleEntities = useMemo(
+    () => filterEntities(reviewEntities, { kind: kindFilter, source: sourceFilter, query }),
+    [reviewEntities, kindFilter, sourceFilter, query],
+  );
+  const selectedEntities = useMemo(
+    () => selectEntities(reviewEntities, overrides),
+    [reviewEntities, overrides],
+  );
+  const exportState = useMemo(
     () =>
-      activeRun
-        ? activeRun.document
-          ? { text: activeRun.document.output, hits: activeRun.document.hits }
-          : anonymize(source, ledger, strict, activeRun.ner?.entities ?? [])
-        : null,
-    [activeRun, ledger, source, strict],
-  );
-  const localHits = useMemo(
-    () => (result ? result.hits.filter((h) => result.text.includes(h.token)) : []),
-    [result],
-  );
-  const activeHits = useMemo(
-    () => localHits.filter((hit) => !disabled.includes(hit.token)),
-    [localHits, disabled],
-  );
-  const reviewedText = useMemo(
-    () => (result ? applySelection(result.text, localHits, disabled) : ""),
-    [result, localHits, disabled],
+      buildExportState({
+        source,
+        analyzedSource: activeRun?.text ?? "",
+        reviewedText,
+        entities: reviewEntities,
+        overrides,
+        showOriginals,
+        analyzing,
+        fileName: fileName || undefined,
+      }),
+    [source, activeRun, reviewedText, reviewEntities, overrides, showOriginals, analyzing, fileName],
   );
   const modelHits = (activeRun?.ner?.entities ?? []).filter(
     (e) => e.end > e.start && e.source !== "regex",
@@ -400,19 +472,44 @@ function Anonymize() {
   const isImageDocument = Boolean(
     documentRun && documentRun.analysis.sourceKind === "image" && file,
   );
-  const selectedEntities = useMemo(
-    () => (documentRun ? selectedEntitiesFor(documentRun, disabled) : []),
-    [documentRun, disabled],
-  );
 
-  function toggleHit(token: string) {
-    if (analyzing || rendering) return;
-    setDisabled((current) =>
-      current.includes(token) ? current.filter((item) => item !== token) : [...current, token],
-    );
+  function markEdited() {
     setCopied(false);
     setLogged(false);
     setHistoryNote("");
+  }
+
+  function updateOverrides(update: (current: ReviewOverrides) => ReviewOverrides) {
+    if (analyzing || rendering) return;
+    setOverrides(update);
+    markEdited();
+  }
+
+  function toggleEntitySelection(entity: DocumentEntity) {
+    updateOverrides((current) => toggleEntity(current, entity));
+  }
+
+  function toggleOccurrenceSelection(entity: DocumentEntity, occurrenceId: string) {
+    updateOverrides((current) => toggleOccurrence(current, entity, occurrenceId));
+  }
+
+  function bulkSelection(enabled: boolean) {
+    updateOverrides((current) => bulkSetEnabled(current, visibleEntities, enabled));
+  }
+
+  function resetSelection() {
+    updateOverrides(() => resetOverrides());
+  }
+
+  function selectOccurrence(occurrenceId: string) {
+    setSelectedOccurrenceId(occurrenceId);
+    for (const entity of reviewEntities) {
+      const occurrence = entity.occurrences.find((item) => item.id === occurrenceId);
+      if (occurrence) {
+        setActivePage(occurrence.page);
+        break;
+      }
+    }
   }
 
   function addManualBox(rect: Rect) {
@@ -447,16 +544,8 @@ function Anonymize() {
     setHistoryNote("");
   }
 
-  function setAllHidden(hidden: boolean) {
-    if (analyzing || rendering) return;
-    setDisabled(hidden ? [] : localHits.map((hit) => hit.token));
-    setCopied(false);
-    setLogged(false);
-    setHistoryNote("");
-  }
-
   async function copyText() {
-    if (!activeRun || !reviewedText) return;
+    if (!activeRun || !reviewedText || !exportState.canExport) return;
     try {
       await navigator.clipboard.writeText(reviewedText);
       setCopied(true);
@@ -596,7 +685,7 @@ function Anonymize() {
   }
 
   async function commit() {
-    if ((!source.trim() && !file) || !activeRun || analyzing || saving) return;
+    if ((!source.trim() && !file) || !activeRun || analyzing || saving || showOriginals) return;
     const title = fileName || source.replace(/\s+/g, " ").slice(0, 48) || "Pasted text";
     const fresh = activeHits.filter((h) => !ledger.some((p) => p.token === h.token));
     remember(activeHits);
@@ -615,10 +704,7 @@ function Anonymize() {
       const keepOriginal = useVault.getState().keepDocumentOriginals;
       if (documentRun) {
         if (!file) throw new Error("The original file is no longer available.");
-        const entities = sanitizeHistoryEntities(
-          selectedEntitiesFor(documentRun, disabled),
-          keepOriginal,
-        );
+        const entities = sanitizeHistoryEntities(selectedEntities, keepOriginal);
         const recordData = makeRecordForAnalyzed({
           id: documentRun.recordId,
           name: title,
@@ -634,7 +720,6 @@ function Anonymize() {
           documentRun.analysis,
           entities,
           {
-            disabled,
             onProgress: (progress) =>
               setDocumentProgress(
                 progress.stage === "assembling"
@@ -666,7 +751,8 @@ function Anonymize() {
           source,
           anonymized: reviewedText,
           hits: localHits,
-          disabled,
+          disabled: overrides.disabledTokens,
+          entities: selectedEntities,
           file,
           keepOriginal,
         });
@@ -684,24 +770,27 @@ function Anonymize() {
   }
 
   async function download() {
-    if (!activeRun) return;
+    if (!activeRun || rendering || !exportState.canExport) return;
     if (documentRun) {
-      if (!file || rendering) return;
+      if (!file) return;
       setRendering(true);
       setDocumentProgress("Rendering anonymized document…");
       try {
-        const entities = selectedEntitiesFor(documentRun, disabled);
-        const rendered = await renderDocumentOutput(file, documentRun.analysis, entities, {
-          disabled,
-          onProgress: (progress) =>
-            setDocumentProgress(
-              progress.stage === "assembling"
-                ? "Assembling anonymized PDF…"
-                : progress.page
-                  ? `Redacting page ${progress.page} of ${progress.pages}`
-                  : "Rendering document…",
-            ),
-        });
+        const rendered = await renderDocumentOutput(
+          file,
+          documentRun.analysis,
+          selectedEntities,
+          {
+            onProgress: (progress) =>
+              setDocumentProgress(
+                progress.stage === "assembling"
+                  ? "Assembling anonymized PDF…"
+                  : progress.page
+                    ? `Redacting page ${progress.page} of ${progress.pages}`
+                    : "Rendering document…",
+              ),
+          },
+        );
         const ext = rendered.mime === "application/pdf" ? "pdf" : "png";
         const base = (fileName || "anonymized").replace(/\.\w+$/, "");
         downloadBlob(rendered.blob, `${base}.anonymized.${ext}`);
@@ -717,7 +806,7 @@ function Anonymize() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = (fileName || "anonymized").replace(/\.\w+$/, "") + ".anonymized.txt";
+    a.download = exportState.filename;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -767,7 +856,10 @@ function Anonymize() {
           <button
             type="button"
             onClick={() => void commit()}
-            disabled={!activeRun || analyzing || saving || rendering || (!source.trim() && !file)}
+            disabled={
+              !activeRun || analyzing || saving || rendering || showOriginals || (!source.trim() && !file)
+            }
+            title={showOriginals ? "Hide originals to count this pass." : undefined}
             className="rounded-full bg-fg px-4 py-2 text-sm text-ink disabled:opacity-40"
           >
             {saving ? "Saving…" : logged ? "Recorded" : "Count this pass"}
@@ -1098,7 +1190,7 @@ function Anonymize() {
         <section className="flex flex-col lg:min-h-0">
           <div className="flex items-center justify-between gap-3 px-6 py-3 text-xs tracking-wide text-faint uppercase">
             <span className="flex items-center gap-2">
-              Anonymized copy
+              Reviewed copy
               {activeRun && (
                 <ServicePill
                   state={service}
@@ -1108,10 +1200,29 @@ function Anonymize() {
               )}
             </span>
             <div className="flex items-center gap-3">
+              {activeRun && review.totalValues > 0 && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showOriginals}
+                  onClick={() => setShowOriginals((value) => !value)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] normal-case transition-colors ${
+                    showOriginals
+                      ? "border-amber-400/50 bg-amber-400/10 text-amber-400"
+                      : "border-line/70 text-muted hover:border-muted hover:text-fg"
+                  }`}
+                >
+                  <span
+                    className={`inline-block size-2 rounded-full ${showOriginals ? "bg-amber-400" : "bg-faint"}`}
+                  />
+                  {showOriginals ? "Showing originals" : "Show originals"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void copyText()}
-                disabled={!activeRun || analyzing || rendering}
+                disabled={!activeRun || analyzing || rendering || !exportState.canExport}
+                title={exportState.canExport ? "Copy the reviewed anonymized text" : exportState.reason}
                 className="text-muted normal-case hover:text-fg disabled:opacity-40"
               >
                 {copied ? "Copied" : "Copy"}
@@ -1119,7 +1230,8 @@ function Anonymize() {
               <button
                 type="button"
                 onClick={() => void download()}
-                disabled={!activeRun || analyzing || rendering}
+                disabled={!activeRun || analyzing || rendering || !exportState.canExport}
+                title={exportState.canExport ? "Download the reviewed copy" : exportState.reason}
                 className="text-muted normal-case hover:text-fg disabled:opacity-40"
               >
                 {rendering ? "Rendering…" : "Download"}
@@ -1146,6 +1258,17 @@ function Anonymize() {
                   <span className="text-amber-400">
                     Model scan cancelled — showing rules-only result
                   </span>
+                ) : activeRun.localFailure === "offline" || activeRun.localFailure === "timeout" ? (
+                  <span className="text-amber-400">
+                    {activeRun.localFailure === "offline"
+                      ? "Local model offline"
+                      : "Local model timed out"}{" "}
+                    — showing rules-only result
+                  </span>
+                ) : activeRun.localFailure === "error" ? (
+                  <span className="text-amber-400">
+                    Local model scan failed — showing rules-only result
+                  </span>
                 ) : activeRun.ner && !activeRun.ner.online ? (
                   <span className="text-amber-400">
                     Local model offline — showing rules-only result
@@ -1157,14 +1280,26 @@ function Anonymize() {
                   </span>
                 )}
               </div>
+              {activeRun.groqFailure && !analyzing && (
+                <p role="status" className="text-amber-400">
+                  Groq scan failed: {activeRun.groqFailure}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <span>
-                  <span className="text-fg">{modelHits.length}</span> model{" "}
-                  {modelHits.length === 1 ? "span" : "spans"}
+                  <span className="text-fg">{review.enabledValues}</span> of{" "}
+                  {review.totalValues} values hidden
                 </span>
                 <span>
-                  <span className="text-fg">{activeHits.length}</span> of {localHits.length} hidden
+                  <span className="text-fg">{review.enabledOccurrences}</span> of{" "}
+                  {review.totalOccurrences} occurrences
                 </span>
+                {modelHits.length > 0 && (
+                  <span>
+                    <span className="text-fg">{modelHits.length}</span> model{" "}
+                    {modelHits.length === 1 ? "span" : "spans"}
+                  </span>
+                )}
                 {totalMs > 0 && <span>{Math.round(totalMs)} ms detection</span>}
                 {activeRun.ner?.device &&
                   activeRun.ner.device !== "unknown" &&
@@ -1190,133 +1325,60 @@ function Anonymize() {
                   <span className="w-8 tabular-nums text-fg">{threshold.toFixed(2)}</span>
                 </label>
               </div>
+              {activeRun && !analyzing && !exportState.canExport && (
+                <p className="text-[11px] text-amber-400" role="status">
+                  Export unavailable: {exportState.reason}
+                </p>
+              )}
             </div>
           )}
 
-          {activeRun && localHits.length > 0 && (
-            <div className="mx-6 mb-3 space-y-1.5">
-              <ul
-                aria-label="Detected values"
-                className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto"
-              >
-                {localHits.map((hit) => {
-                  const on = !disabled.includes(hit.token);
-                  return (
-                    <li key={hit.token}>
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        disabled={analyzing}
-                        onClick={() => toggleHit(hit.token)}
-                        title={
-                          analyzing
-                            ? "Wait for the model scan to finish before toggling values"
-                            : `${hit.kind} · ${hit.token}${
-                                hit.score != null ? ` · score ${hit.score.toFixed(2)}` : ""
-                              } · click to ${on ? "keep in clear" : "hide"}`
-                        }
-                        className={`flex max-w-full items-center gap-1.5 rounded-full px-2 py-1 text-[11px] transition-colors disabled:cursor-progress disabled:opacity-60 ${
-                          on
-                            ? "bg-lime/15 text-lime ring-1 ring-lime/30"
-                            : "bg-raised/70 text-faint"
-                        }`}
-                      >
-                        <span
-                          aria-hidden
-                          className={`inline-block size-1.5 rounded-full ${
-                            on ? "bg-lime" : "bg-faint"
-                          }`}
-                        />
-                        <span className="text-faint">{hit.kind}</span>
-                        <span className={`max-w-40 truncate ${on ? "text-fg" : "line-through"}`}>
-                          {hit.value}
-                        </span>
-                        {hit.score != null && (
-                          <span className={hit.score >= 0.9 ? "text-lime" : "text-muted"}>
-                            {hit.score.toFixed(2)}
-                          </span>
-                        )}
-                        {hit.source === "model" && <span className="text-faint">model</span>}
-                        {hit.source === "groq" && <span className="text-faint">groq</span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="flex items-center gap-2 text-[10px] text-faint">
-                <button
-                  type="button"
-                  onClick={() => setAllHidden(true)}
-                  disabled={analyzing || disabled.length === 0}
-                  className="hover:text-fg disabled:opacity-40"
-                >
-                  Hide all
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAllHidden(false)}
-                  disabled={analyzing || disabled.length === localHits.length}
-                  className="hover:text-fg disabled:opacity-40"
-                >
-                  Show all
-                </button>
-                <span className="ms-auto">Click a value to toggle whether it is replaced</span>
-              </div>
+          {activeRun ? (
+            <ReviewPanel
+              review={review}
+              entities={reviewEntities}
+              overrides={overrides}
+              kindFilter={kindFilter}
+              sourceFilter={sourceFilter}
+              onKindFilter={setKindFilter}
+              onSourceFilter={setSourceFilter}
+              query={query}
+              onQuery={setQuery}
+              onBulk={bulkSelection}
+              onReset={resetSelection}
+              onToggleEntity={toggleEntitySelection}
+              onToggleOccurrence={toggleOccurrenceSelection}
+              selectedOccurrenceId={selectedOccurrenceId}
+              onSelectOccurrence={selectOccurrence}
+              activePage={Math.min(activePage, Math.max(0, review.pages.length - 1))}
+              onPageChange={setActivePage}
+              showOriginals={showOriginals}
+              busy={analyzing || rendering || saving}
+              preview={
+                isImageDocument && documentRun && file && documentRun.analysis.pages[0] ? (
+                  <ImageReview
+                    file={file}
+                    page={documentRun.analysis.pages[0]}
+                    entities={selectedEntities}
+                    disabled={NO_DISABLED}
+                    busy={analyzing || rendering || saving}
+                    onAddManual={addManualBox}
+                    onRemoveManual={removeManualBox}
+                  />
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="flex min-h-64 flex-1 flex-col items-center justify-center px-6 pb-6 text-center text-sm text-faint">
+              <p>
+                {source.trim()
+                  ? "Press Enter or click Anonymize to review detected spans side by side."
+                  : file
+                    ? "Press Enter or click Anonymize to analyze this file."
+                    : "The reviewed anonymized copy appears here."}
+              </p>
             </div>
           )}
-
-          <div className="flex min-h-0 flex-1 flex-col">
-            {isImageDocument && documentRun && file && documentRun.analysis.pages[0] ? (
-              <ImageReview
-                file={file}
-                page={documentRun.analysis.pages[0]}
-                entities={selectedEntities}
-                disabled={disabled}
-                busy={analyzing || rendering || saving}
-                onAddManual={addManualBox}
-                onRemoveManual={removeManualBox}
-              />
-            ) : (
-              <>
-                <pre className="min-h-64 flex-1 overflow-auto px-6 pb-6 font-sans text-sm leading-relaxed whitespace-pre-wrap text-fg">
-                  {activeRun ? (
-                    <Preview
-                      text={reviewedText}
-                      hits={activeHits}
-                      showOriginals={showOriginals}
-                    />
-                  ) : (
-                    <span className="text-faint">
-                      {source.trim()
-                        ? "Press Enter or click Anonymize to detect names, IDs, and money."
-                        : file
-                          ? "Press Enter or click Anonymize to analyze this file."
-                          : "The anonymized copy appears here."}
-                    </span>
-                  )}
-                </pre>
-                {activeRun && localHits.length > 0 && (
-                  <div className="px-6 pb-4">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={showOriginals}
-                      onClick={() => setShowOriginals((v) => !v)}
-                      className="inline-flex items-center gap-2 rounded-full border border-line/70 px-3 py-1 text-[12px] text-muted transition-colors hover:border-muted hover:text-fg"
-                    >
-                      <span
-                        className={`inline-block size-2 rounded-full ${showOriginals ? "bg-lime" : "bg-faint"}`}
-                      />
-                      {showOriginals ? "Showing originals" : "Show originals"}
-                    </button>
-                    <span className="ml-2 text-[11px] text-faint">
-                      green spans are the values the token replaced
-                    </span>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
         </section>
       </div>
     </div>
@@ -1356,36 +1418,5 @@ function ServicePill({
         {label}
       </span>
     </span>
-  );
-}
-
-/** Token view or restored view, with every replacement marked green. */
-function Preview({
-  text,
-  hits,
-  showOriginals,
-}: {
-  text: string;
-  hits: Hit[];
-  showOriginals: boolean;
-}) {
-  const shownText = showOriginals ? restore(text, hits) : text;
-  const parts = segments(shownText, hits, showOriginals ? "values" : "tokens");
-  return (
-    <>
-      {parts.map((part, index) =>
-        part.hit ? (
-          <mark
-            key={`${part.hit.token}-${index}`}
-            className="rounded bg-lime/15 px-0.5 text-lime ring-1 ring-lime/30"
-            title={`${part.hit.kind} · ${part.hit.token}`}
-          >
-            {part.text}
-          </mark>
-        ) : (
-          <span key={index}>{part.text}</span>
-        ),
-      )}
-    </>
   );
 }

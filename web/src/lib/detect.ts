@@ -31,11 +31,18 @@ export type DetectResult = {
   entities: NerEntity[];
 };
 
+/** Why the local detector produced no spans. */
+export type DetectFailure = "offline" | "timeout" | "error";
+
 const OFFLINE_COOLDOWN_MS = 15_000;
 let offlineUntil = 0;
 
 function rememberOffline() {
   offlineUntil = Date.now() + OFFLINE_COOLDOWN_MS;
+}
+
+export function resetOfflineCooldown() {
+  offlineUntil = 0;
 }
 
 export function serviceKnownOffline() {
@@ -51,7 +58,11 @@ async function request<T>(
   if (serviceKnownOffline()) throw new Error("offline");
   if (signal?.aborted) throw new Error("aborted");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const onAbort = () => controller.abort();
   signal?.addEventListener("abort", onAbort, { once: true });
   try {
@@ -64,6 +75,11 @@ async function request<T>(
     if (!res.ok) throw new Error(`service ${res.status}`);
     return (await res.json()) as T;
   } catch (error) {
+    if (timedOut) {
+      const timeout = new Error("The local model timed out.");
+      timeout.name = "TimeoutError";
+      throw timeout;
+    }
     // A user-initiated cancel must not trip the offline cooldown.
     if (!signal?.aborted) rememberOffline();
     throw error;
@@ -73,10 +89,24 @@ async function request<T>(
   }
 }
 
+function detectFailure(error: unknown, signal?: AbortSignal): DetectFailure {
+  if (signal?.aborted) return "error";
+  if (error instanceof Error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
+    if (/offline|failed to fetch|network|load failed/i.test(error.message)) return "offline";
+  }
+  return "error";
+}
+
 /** Detect PII with the fine-tuned model. Resolves null when the service is down. */
 export async function detectNer(
   text: string,
-  options: { timeoutMs?: number; threshold?: number; signal?: AbortSignal } = {},
+  options: {
+    timeoutMs?: number;
+    threshold?: number;
+    signal?: AbortSignal;
+    onFailure?: (failure: DetectFailure) => void;
+  } = {},
 ): Promise<DetectResult | null> {
   if (!text.trim()) return { model: "none", device: "none", ms: 0, entities: [] };
   try {
@@ -105,7 +135,8 @@ export async function detectNer(
         source: e.source === "groq" ? "groq" : e.source === "regex" || e.source === "context" ? "regex" : "model",
       })),
     };
-  } catch {
+  } catch (error) {
+    options.onFailure?.(detectFailure(error, options.signal));
     return null;
   }
 }
@@ -139,6 +170,12 @@ export type DetectBundle = {
   device: string;
   ms: number;
   online: boolean;
+  /** Present when the local model was unavailable, so the UI can say why. */
+  localFailure?: DetectFailure;
+  /** Present when an opted-in Groq scan failed. */
+  groqFailure?: string;
+  /** Whether the user configured Groq for this run. */
+  groqConfigured?: boolean;
 };
 
 // Groq's free tier has a low tokens-per-minute budget, so long files stay on
@@ -188,6 +225,7 @@ export async function detectGroq(
   text: string,
   config: GroqConfig,
   signal?: AbortSignal,
+  onFailure?: (message: string) => void,
 ): Promise<DetectResult | null> {
   const apiKey = config.apiKey.trim();
   const model = config.model.trim();
@@ -197,7 +235,11 @@ export async function detectGroq(
   const started = performance.now();
   try {
     const result = await relayGroqDetect({ data: { apiKey, model, text } });
-    if (!result.ok || signal?.aborted) return null;
+    if (signal?.aborted) return null;
+    if (!result.ok) {
+      onFailure?.(result.error || "Groq detection failed.");
+      return null;
+    }
     const entities: NerEntity[] = [];
     for (const raw of result.entities) {
       const value = raw.text.trim();
@@ -211,7 +253,8 @@ export async function detectGroq(
       ms: Math.round(performance.now() - started),
       entities,
     };
-  } catch {
+  } catch (error) {
+    onFailure?.(error instanceof Error ? error.message : "Groq detection failed.");
     return null;
   }
 }
@@ -242,14 +285,21 @@ export async function detectPii(
   const useGroq = Boolean(groqConfig && text.length <= GROQ_MAX_CHARS);
   // When Groq can answer, don't make the preview wait a full local timeout.
   const localTimeout = options.timeoutMs ?? (useGroq ? 8_000 : 20_000);
+  let localFailure: DetectFailure | undefined;
+  let groqFailure: string | undefined;
   const [local, groq] = await Promise.all([
     detectNer(text, {
       threshold: options.threshold,
       timeoutMs: localTimeout,
       signal: options.signal,
+      onFailure: (failure) => {
+        localFailure = failure;
+      },
     }),
     useGroq && groqConfig
-      ? detectGroq(text, groqConfig, options.signal)
+      ? detectGroq(text, groqConfig, options.signal, (message) => {
+          groqFailure = message;
+        })
       : Promise.resolve(null),
   ]);
   if (options.signal?.aborted) {
@@ -261,6 +311,8 @@ export async function detectPii(
       device: "none",
       ms: Math.round(performance.now() - started),
       online: false,
+      localFailure: "error",
+      groqConfigured: useGroq,
     };
   }
   const entities = [...(groq?.entities ?? []), ...(local?.entities ?? [])];
@@ -273,6 +325,9 @@ export async function detectPii(
     device: groq ? "groq" : local?.device ?? "unknown",
     ms: Math.round(performance.now() - started),
     online: Boolean(local || groq),
+    localFailure,
+    groqFailure,
+    groqConfigured: useGroq,
   };
 }
 
