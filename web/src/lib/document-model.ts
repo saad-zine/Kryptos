@@ -64,6 +64,8 @@ export type DocumentEntity = {
   token: string;
   kind: EntityKind;
   value: string;
+  /** Custom outgoing label chosen during review; defaults to the token. */
+  replacement?: string;
   occurrences: EntityOccurrence[];
 };
 

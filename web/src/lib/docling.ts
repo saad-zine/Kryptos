@@ -234,7 +234,7 @@ export function doclingPage(
  * Docling exports Markdown; the rest of the app works on plain text, so drop
  * headings/list markers/emphasis and image placeholders before returning.
  */
-function markdownToText(markdown: string): string {
+export function markdownToText(markdown: string): string {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
 
@@ -243,11 +243,16 @@ function markdownToText(markdown: string): string {
     if (/^\s*```/.test(line)) continue;
     // Markdown table separator rows.
     if (/^\s*\|?[\s:|-]+\|?\s*$/.test(line) && line.includes("-")) continue;
+    // Docling image placeholders (e.g. "[Image 1]") are not document text.
+    const beforeImages = line;
+    line = line.replace(/!\[[^\]]*\]\([^)]*\)/g, "");
+    line = line.replace(/\[Image\s*\d+\s*\]/gi, "");
+    line = line.replace(/^\s*Image\s*\d+\s*$/i, "");
+    if (line.trim() === "" && beforeImages.trim() !== "") continue;
 
     line = line.replace(/^\s{0,3}#{1,6}\s+/, "");
     line = line.replace(/^\s*>\s?/, "");
     line = line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "");
-    line = line.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
     line = line.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
     if (line.includes("|")) line = line.replace(/\s*\|\s*/g, " ").trim();
     line = line.replace(/\*\*([^*]+)\*\*/g, "$1");

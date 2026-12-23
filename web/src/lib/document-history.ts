@@ -3,6 +3,10 @@
 // storage contract usable and testable in the meantime.
 
 import type { Hit } from "@/lib/anonymize";
+import {
+  applyDecisionsToEntities,
+  type DecisionMap,
+} from "@/lib/anonymize-decisions";
 import { sanitizeHistoryEntities, sanitizeHistoryPages } from "@/lib/history-sanitize";
 import {
   buildDocumentEntities,
@@ -25,6 +29,8 @@ export type SaveAnonymizedPassInput = {
   file?: File | null;
   keepOriginal: boolean;
   sourceKind?: DocumentSourceKind;
+  /** Review choices (keep, rename, reclassify) to bake into saved entities. */
+  decisions?: DecisionMap;
 };
 
 export function sanitizeHistoryName(name: string): string {
@@ -42,8 +48,9 @@ export async function saveAnonymizedPass(
   const id = input.id ?? newDocumentId();
   const now = Date.now();
   const sourceKind = input.sourceKind ?? documentSourceKind(input.file ?? null);
+  const baseEntities = buildDocumentEntities(input.hits, input.source, input.disabled);
   const entities = sanitizeHistoryEntities(
-    buildDocumentEntities(input.hits, input.source, input.disabled),
+    input.decisions ? applyDecisionsToEntities(baseEntities, input.decisions) : baseEntities,
     input.keepOriginal,
   );
   const pages: DocumentPage[] = sanitizeHistoryPages(

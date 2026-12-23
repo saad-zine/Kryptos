@@ -4,7 +4,10 @@
 // faces, OCR text boxes and manual boxes appear exactly as they will leave the
 // browser. Dragging on the preview creates a manual region in page geometry.
 
+import { ScanFace, Square, X } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { loadImageFile } from "@/lib/blur";
 import type { DocumentEntity, DocumentPage, Rect } from "@/lib/document-model";
 import { drawRedactedPage } from "@/lib/document-render";
@@ -14,6 +17,7 @@ type ImageReviewProps = {
   page: DocumentPage;
   entities: DocumentEntity[];
   disabled: string[];
+  showOriginal?: boolean;
   busy?: boolean;
   onAddManual: (rect: Rect) => void;
   onRemoveManual: (regionId: string) => void;
@@ -40,6 +44,7 @@ export function ImageReview({
   page,
   entities,
   disabled,
+  showOriginal = false,
   busy = false,
   onAddManual,
   onRemoveManual,
@@ -49,7 +54,6 @@ export function ImageReview({
   const [draft, setDraft] = useState<Rect | null>(null);
   const [manualMode, setManualMode] = useState(false);
   const [error, setError] = useState("");
-  const [dimensions, setDimensions] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -67,16 +71,17 @@ export function ImageReview({
         const ctx = canvas.getContext("2d");
         if (!ctx) throw new Error("Canvas 2D is unavailable.");
         ctx.drawImage(image, 0, 0, width, height);
-        drawRedactedPage(
-          ctx,
-          page.index,
-          page,
-          entities,
-          new Set(disabled),
-          canvas.width,
-          canvas.height,
-        );
-        setDimensions(`${width} × ${height}`);
+        if (!showOriginal) {
+          drawRedactedPage(
+            ctx,
+            page.index,
+            page,
+            entities,
+            new Set(disabled),
+            canvas.width,
+            canvas.height,
+          );
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Could not render the image preview.");
@@ -86,12 +91,10 @@ export function ImageReview({
     return () => {
       cancelled = true;
     };
-  }, [disabled, entities, file, page]);
+  }, [disabled, entities, file, page, showOriginal]);
 
   const faceCount = page.images.filter((region) => region.kind === "face").length;
   const manualRegions = page.images.filter((region) => region.kind === "manual");
-  const wordCount = page.text.filter((span) => span.text.trim()).length;
-  const empty = wordCount === 0 && faceCount === 0 && manualRegions.length === 0;
 
   function pointFromEvent(event: ReactPointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current;
@@ -104,7 +107,7 @@ export function ImageReview({
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (!manualMode || busy) return;
+    if (!manualMode || busy || showOriginal) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const point = pointFromEvent(event);
@@ -146,89 +149,73 @@ export function ImageReview({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-6 pb-6">
-      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-faint">
-        <span>
-          <span className="text-fg">{wordCount}</span> text {wordCount === 1 ? "word" : "words"}
-        </span>
-        <span>
-          <span className="text-fg">{faceCount}</span>{" "}
-          {faceCount === 1 ? "face" : "faces"} covered
-        </span>
-        <span>
-          <span className="text-fg">{manualRegions.length}</span> manual{" "}
-          {manualRegions.length === 1 ? "box" : "boxes"}
-        </span>
-        {dimensions && <span>{dimensions}</span>}
-      </div>
-
-      {empty && (
-        <p
-          role="status"
-          className="mb-3 rounded-lg bg-raised/60 px-3 py-2 text-[12px] text-muted"
-        >
-          No text or faces detected. The downloaded PNG is a clean re-encoded copy with EXIF
-          metadata stripped. Add a manual box if something visual still needs covering.
-        </p>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-4 pb-5 md:px-6">
       {error && (
-        <p role="alert" className="mb-3 rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger">
+        <p role="alert" className="mx-auto max-w-md rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger">
           {error}
         </p>
       )}
 
-      <div className="relative mx-auto max-w-full">
-        <canvas
-          ref={canvasRef}
-          aria-label="Anonymized image preview"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerCancel}
-          className={`block max-h-[58vh] max-w-full rounded-lg border border-line/60 bg-raised ${
-            manualMode ? "cursor-crosshair touch-none select-none" : ""
-          }`}
-        />
-        {manualRegions.map((region) => (
-          <div
-            key={region.id}
-            aria-hidden
-            className="pointer-events-none absolute border border-lime/80"
-            style={boxStyle(region.rect)}
+      <div className="relative flex min-h-0 max-w-full items-center justify-center">
+        <div className="relative max-w-full">
+          <canvas
+            ref={canvasRef}
+            aria-label="Anonymized image preview"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerCancel}
+            className={cn(
+              "block max-h-[60vh] max-w-full rounded-lg border border-line/60 bg-raised",
+              manualMode && "cursor-crosshair touch-none select-none",
+            )}
           />
-        ))}
-        {draft && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute border-2 border-lime bg-lime/20"
-            style={boxStyle(draft)}
-          />
+          {!showOriginal &&
+            manualRegions.map((region) => (
+              <div
+                key={region.id}
+                aria-hidden
+                className="pointer-events-none absolute border border-lime/80"
+                style={boxStyle(region.rect)}
+              />
+            ))}
+          {!showOriginal && draft && (
+            <div aria-hidden className="pointer-events-none absolute border-2 border-lime bg-lime/20" style={boxStyle(draft)} />
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <Tooltip label={manualMode ? "Stop drawing" : "Draw a box to cover something"}>
+          <button
+            type="button"
+            aria-pressed={manualMode}
+            aria-label={manualMode ? "Stop drawing redaction boxes" : "Draw a redaction box"}
+            disabled={busy || showOriginal}
+            onClick={() => setManualMode((value) => !value)}
+            className={cn(
+              "flex size-8 items-center justify-center rounded-full transition-colors disabled:opacity-40",
+              manualMode ? "bg-lime/15 text-lime" : "text-muted hover:bg-raised hover:text-fg",
+            )}
+          >
+            {manualMode ? <X className="size-3.5" aria-hidden /> : <Square className="size-3.5" aria-hidden />}
+          </button>
+        </Tooltip>
+        {faceCount > 0 && (
+          <Tooltip label="Faces are covered automatically">
+            <span
+              aria-label={`${faceCount} ${faceCount === 1 ? "face" : "faces"} covered automatically`}
+              className="inline-flex h-8 items-center gap-1.5 px-2 text-[11px] tabular-nums text-faint"
+            >
+              <ScanFace className="size-3.5" aria-hidden />
+              {faceCount}
+            </span>
+          </Tooltip>
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          aria-pressed={manualMode}
-          disabled={busy}
-          onClick={() => setManualMode((value) => !value)}
-          className={`rounded-full border px-3 py-1 text-[12px] transition-colors disabled:opacity-40 ${
-            manualMode
-              ? "border-lime/50 bg-lime/15 text-lime"
-              : "border-line/70 text-muted hover:border-muted hover:text-fg"
-          }`}
-        >
-          {manualMode ? "Drawing manual box — click to stop" : "Add manual box"}
-        </button>
-        <span className="text-[11px] text-faint">
-          {manualMode
-            ? "Drag on the preview to cover a face, signature or other visual detail."
-            : "Faces are covered automatically; add a box for anything missed."}
-        </span>
-      </div>
-
       {manualRegions.length > 0 && (
-        <ul aria-label="Manual redaction boxes" className="mt-2 flex flex-wrap gap-1.5">
+        <ul aria-label="Manual redaction boxes" className="flex max-w-full flex-wrap justify-center gap-1.5">
           {manualRegions.map((region) => (
             <li key={region.id}>
               <button
@@ -236,13 +223,11 @@ export function ImageReview({
                 disabled={busy}
                 onClick={() => onRemoveManual(region.id)}
                 title={`Remove ${region.label ?? "manual box"}`}
-                className="inline-flex items-center gap-1 rounded-full bg-raised/70 px-2 py-0.5 text-[11px] text-muted transition-colors hover:text-fg disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-full bg-raised/70 px-2.5 py-1 text-[11px] text-muted transition-colors hover:text-fg disabled:opacity-40"
               >
-                <span className="inline-block size-2 rounded-sm" style={{ background: PREVIEW_FILL }} />
-                {region.label ?? "Manual box"}
-                <span aria-hidden className="text-faint">
-                  ×
-                </span>
+                <span aria-hidden className="inline-block size-2 rounded-[3px]" style={{ background: PREVIEW_FILL }} />
+                {region.label ?? "Box"}
+                <X className="size-3 text-faint" aria-hidden />
               </button>
             </li>
           ))}

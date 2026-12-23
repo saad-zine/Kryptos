@@ -65,15 +65,18 @@ function enabledOccurrences(
   pageIndex: number,
   entities: DocumentEntity[],
   disabled: Set<string>,
-): { token: string; rects: Rect[] }[] {
-  const out: { token: string; rects: Rect[] }[] = [];
+): { label: string; rects: Rect[] }[] {
+  const out: { label: string; rects: Rect[] }[] = [];
   for (const entity of entities) {
     if (disabled.has(entity.token)) continue;
     for (const occurrence of entity.occurrences) {
       if (occurrence.page !== pageIndex) continue;
       if (!occurrenceEnabled(occurrence, disabled, entity.token)) continue;
       if (occurrence.rects.length === 0) continue;
-      out.push({ token: entity.token, rects: occurrence.rects });
+      out.push({
+        label: entity.replacement?.trim() || entity.token,
+        rects: occurrence.rects,
+      });
     }
   }
   return out;
@@ -171,7 +174,7 @@ export function drawRedactedPage(
     const y = Math.max(0, unionY);
     const width = Math.max(1, Math.min(canvasWidth - x, unionRight - unionX));
     const height = Math.max(1, Math.min(canvasHeight - y, unionBottom - unionY));
-    drawToken(ctx, item.token, x, y, width, height);
+    drawToken(ctx, item.label, x, y, width, height);
     ctx.restore();
   }
 

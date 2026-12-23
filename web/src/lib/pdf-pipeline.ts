@@ -282,6 +282,43 @@ export function sourceKindFor(
   return "text";
 }
 
+/**
+ * Rebuild an AnalyzedDocument from a persisted page list (History reload).
+ * Page geometry and redaction boxes are preserved; the text map is rebuilt so
+ * hit mapping works again. Empty spans (originals not retained) map to zero
+ * characters, which keeps every box at the page origin.
+ */
+export function buildAnalyzedFromBundle(
+  sourceKind: "pdf" | "image",
+  pages: DocumentPage[],
+): AnalyzedDocument {
+  const pageTexts: string[] = [];
+  const pageMaps: PageTextMap[] = [];
+  for (const page of pages) {
+    const map = buildPageTextMap(page.text);
+    pageMaps.push(map);
+    pageTexts.push(map.text);
+  }
+  const text = pageTexts.filter(Boolean).join("\n\n");
+  const textPageOffsets: AnalyzedDocument["textPageOffsets"] = [];
+  let cursor = 0;
+  pageTexts.forEach((pageText, index) => {
+    if (!pageText) return;
+    if (cursor > 0) cursor += 2;
+    textPageOffsets.push({ page: index, start: cursor, end: cursor + pageText.length });
+    cursor += pageText.length;
+  });
+  return {
+    sourceKind,
+    pageCount: pages.length,
+    pages,
+    text,
+    pageText: pageTexts,
+    pageMaps,
+    textPageOffsets,
+  };
+}
+
 export async function analyzeDocument(
   file: File | Blob,
   options: AnalyzeDocumentOptions & { name?: string } = {},

@@ -1,7 +1,13 @@
-import { ChevronDown, Loader2 } from "lucide-react";
+import { Loader2, ShieldCheck, Zap } from "lucide-react";
+import { Popover, PopoverPortal, PopoverPositioner, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 import { configuredGroq, GROQ_MODELS } from "@/lib/detect";
 import { useVault } from "@/lib/store";
 
+/**
+ * Groq detector, collapsed into a small trigger chip. The full controls
+ * (key, model, switch) open in a popover next to the trigger.
+ */
 export function GroqPanel({
   open,
   onToggleOpen,
@@ -25,90 +31,94 @@ export function GroqPanel({
   const setEnabled = useVault((s) => s.setAnonymizeGroqEnabled);
 
   const ready = configuredGroq(enabled, apiKey, model) !== null;
-  const status = enabled ? (ready ? `on · ${model}` : "add a key") : "optional · faster detection";
 
   return (
-    <div className="rounded-xl border border-line/70 bg-surface/40">
-      <button
-        type="button"
-        onClick={onToggleOpen}
-        aria-expanded={open}
-        className="flex w-full items-center gap-2.5 px-3 py-2 text-left"
+    <Popover open={open} onOpenChange={() => onToggleOpen()}>
+      <PopoverTrigger
+        className="w-full items-center gap-2 rounded-lg px-2 py-2 text-[12px] text-muted hover:bg-raised/50 hover:text-fg data-[open=true]:bg-raised/50 data-[open=true]:text-fg"
+        ariaExpanded={open}
       >
-        <span className={`inline-block size-1.5 rounded-full ${ready ? "bg-lime" : "bg-faint"}`} />
-        <span className="text-[12px] font-bold text-fg">Groq detector</span>
-        <span className="min-w-0 truncate text-[11px] text-faint">{status}</span>
-        <ChevronDown
-          className={`ms-auto size-3.5 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
+        <Zap className="size-3.5 shrink-0" aria-hidden />
+        <span className="font-bold text-fg">Groq</span>
+        <span className="truncate text-faint">
+          {enabled ? (ready ? model || "on" : "add a key") : "optional"}
+        </span>
+        <span
+          aria-hidden
+          className={`ml-auto size-1.5 shrink-0 rounded-full ${
+            enabled ? (ready ? "bg-lime" : "bg-faint") : "bg-faint/50"
+          }`}
         />
-      </button>
+      </PopoverTrigger>
+      <PopoverPortal>
+        <PopoverPositioner side="bottom" align="start">
+          <PopoverPopup className="w-80 p-2" role="dialog" aria-label="Groq detector">
+            <div className="space-y-3 p-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-fg">
+                  <Zap className="size-3.5 text-faint" aria-hidden />
+                  Groq detector
+                </span>
+                <span className="truncate text-[11px] text-faint">
+                  {enabled ? (ready ? model : "add a key") : "off"}
+                </span>
+              </div>
 
-      {open && (
-        <div className="space-y-3 border-t border-line/60 px-3 py-3">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-56 flex-[2] text-[10px] tracking-wide text-faint uppercase">
-              Groq API key
-              <input
-                type="password"
-                value={apiKey}
-                autoComplete="off"
-                onChange={(event) => setApiKey(event.target.value)}
-                placeholder="gsk_…"
-                className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-fg"
-              />
-            </label>
-            <label className="min-w-48 flex-[2] text-[10px] tracking-wide text-faint uppercase">
-              Model
-              <input
-                value={model}
-                list="groq-detector-models"
-                onChange={(event) => setModel(event.target.value)}
-                placeholder="llama-3.3-70b-versatile"
-                className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg outline-none focus:border-fg"
-              />
-              <datalist id="groq-detector-models">
-                {[...new Set([...models, ...GROQ_MODELS])].map((id) => (
-                  <option key={id} value={id} />
-                ))}
-              </datalist>
-            </label>
-            <button
-              type="button"
-              onClick={onFetchModels}
-              disabled={fetching || apiKey.trim().length < 8}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-2 text-[11px] font-medium text-fg hover:bg-raised disabled:opacity-50"
-            >
-              {fetching && <Loader2 className="size-3 animate-spin" />}
-              {fetching ? "Fetching…" : "Fetch models"}
-            </button>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={enabled}
-              onClick={() => setEnabled(!enabled)}
-              className={`rounded-lg px-3 py-2 text-[12px] font-bold transition-colors ${
-                enabled ? "bg-lime text-ink" : "border border-line text-fg hover:bg-raised"
-              }`}
-            >
-              {enabled ? "Groq on" : "Use Groq"}
-            </button>
-          </div>
+              <label className="block">
+                <span className="text-[11px] text-muted">API key</span>
+                <input
+                  type="password"
+                  value={apiKey}
+                  autoComplete="off"
+                  onChange={(event) => setApiKey(event.target.value)}
+                  placeholder="gsk_…"
+                  className="mt-1 w-full rounded-lg border border-line bg-bg/60 px-2.5 py-1.5 text-[12px] text-fg outline-none placeholder:text-faint/70 focus:border-muted"
+                />
+              </label>
 
-          {error && <p className="text-[11px] text-danger">{error}</p>}
-          {enabled && !ready && (
-            <p className="text-[11px] text-amber-400">
-              Paste a Groq API key (and a model) to start detecting with Groq.
-            </p>
-          )}
+              <div className="flex items-end gap-2">
+                <label className="block min-w-0 flex-1">
+                  <span className="text-[11px] text-muted">Model</span>
+                  <input
+                    value={model}
+                    list="groq-detector-models"
+                    onChange={(event) => setModel(event.target.value)}
+                    placeholder="llama-3.3-70b-versatile"
+                    className="mt-1 w-full rounded-lg border border-line bg-bg/60 px-2.5 py-1.5 text-[12px] text-fg outline-none placeholder:text-faint/70 focus:border-muted"
+                  />
+                  <datalist id="groq-detector-models">
+                    {[...new Set([...models, ...GROQ_MODELS])].map((id) => (
+                      <option key={id} value={id} />
+                    ))}
+                  </datalist>
+                </label>
+                <button
+                  type="button"
+                  onClick={onFetchModels}
+                  disabled={fetching || apiKey.trim().length < 8}
+                  title="Fetch models from Groq"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 py-2 text-[11px] font-medium text-muted transition-colors hover:border-muted hover:text-fg disabled:opacity-40"
+                >
+                  <Loader2 className={`size-3 ${fetching ? "animate-spin" : "opacity-0"}`} aria-hidden />
+                  {fetching ? "Fetching" : "Fetch"}
+                </button>
+              </div>
 
-          <p className="text-[11px] leading-relaxed text-faint">
-            Groq finds the sensitive spans, then Kryptos replaces them locally with tokens. The
-            source text is sent to Groq through the app's relay for this detection step; the
-            anonymized copy is what leaves for your chat model. The key is stored in this browser.
-            Documents over 24k characters stay on the local model.
-          </p>
-        </div>
-      )}
-    </div>
+              {error && <p className="text-[11px] text-danger">{error}</p>}
+
+              <div className="flex items-center justify-between gap-3 border-t border-line/60 pt-3">
+                <span className="text-[12px] text-muted">Use Groq for detection</span>
+                <Switch checked={enabled} onCheckedChange={setEnabled} label="Use Groq for detection" />
+              </div>
+
+              <p className="flex items-center gap-1.5 text-[10.5px] text-faint">
+                <ShieldCheck className="size-3 shrink-0" aria-hidden />
+                Detection only · key stays in this browser
+              </p>
+            </div>
+          </PopoverPopup>
+        </PopoverPositioner>
+      </PopoverPortal>
+    </Popover>
   );
 }

@@ -23,6 +23,8 @@ export type AnonymizeDocumentOptions = {
   signal?: AbortSignal;
   disabled?: string[];
   prior?: Hit[];
+  /** Values kept before; skipped so deterministic false positives stay in clear. */
+  suppressed?: string[];
   onProgress?: (progress: { page: number; pages: number; stage: "detecting" | "mapping" }) => void;
 };
 
@@ -100,7 +102,13 @@ export async function anonymizeAnalyzedDocument(
       pages: analysis.pageCount,
       stage: "mapping",
     });
-    const result = anonymize(pageText, prior, strict, bundle.entities);
+    const result = anonymize(
+      pageText,
+      prior,
+      strict,
+      bundle.entities,
+      options.suppressed ?? [],
+    );
     prior = result.hits;
     // Keep only hits whose token appears in this page's copy and whose value
     // actually occurs in this page. This prevents stale ledger entries that

@@ -1,6 +1,18 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Hit } from "@/lib/anonymize";
+import { suppressionKey, type EntityKind, type Hit } from "@/lib/anonymize";
+import {
+  addSuppressed,
+  removeSuppressed,
+  sanitizeSuppressed,
+  type SuppressedValue,
+} from "@/lib/feedback";
+import {
+  addGlossaryEntry,
+  removeGlossaryEntry,
+  sanitizeGlossary,
+  type GlossaryEntry,
+} from "@/lib/glossary";
 import { dedupeLedger, mergeLedger } from "@/lib/ledger";
 import type { LeakReport } from "@/lib/leak";
 import { providerInfo, type Provider } from "@/lib/models";
@@ -122,6 +134,10 @@ type State = {
   ledger: Hit[];
   fullAccessModalOpen: boolean;
   setFullAccessModalOpen: (open: boolean) => void;
+  /** Local custom terms that are always masked before the model runs. */
+  glossary: GlossaryEntry[];
+  /** Values the reviewer kept in clear; suppressed on future local scans. */
+  suppressed: SuppressedValue[];
   saveKey: (settings: KeySettings) => void;
   saveProviderKey: (provider: Provider, config: ProviderConfig) => void;
   activateProvider: (provider: Provider) => void;
@@ -152,6 +168,11 @@ type State = {
   record: (entry: Omit<Activity, "id" | "at">, entityDelta: number, doc?: boolean) => void;
   remember: (hits: Hit[]) => void;
   clearLedger: () => void;
+  addGlossaryTerm: (term: string, kind: EntityKind) => void;
+  removeGlossaryTerm: (id: string) => void;
+  suppressValue: (value: string, kind: EntityKind) => void;
+  unsuppressValue: (value: string) => void;
+  clearSuppressed: () => void;
 };
 
 function uid() {
@@ -214,6 +235,8 @@ export const useVault = create<State>()(
       ledger: [],
       fullAccessModalOpen: false,
       setFullAccessModalOpen: (fullAccessModalOpen) => set({ fullAccessModalOpen }),
+      glossary: [],
+      suppressed: [],
       saveKey: (settings) => {
         const config = { apiKey: settings.apiKey.trim(), model: settings.model, baseUrl: settings.baseUrl };
         set((s) => ({
@@ -364,6 +387,27 @@ export const useVault = create<State>()(
         })),
       remember: (hits) => set((s) => ({ ledger: mergeLedger(s.ledger, hits) })),
       clearLedger: () => set({ ledger: [] }),
+      // "Always mask" and "kept in clear" are mutually exclusive for the same
+      // value: the user's most recent choice wins in future scans.
+      addGlossaryTerm: (term, kind) =>
+        set((s) => ({
+          glossary: addGlossaryEntry(s.glossary, term, kind),
+          suppressed: removeSuppressed(s.suppressed, term),
+        })),
+      removeGlossaryTerm: (id) =>
+        set((s) => ({ glossary: removeGlossaryEntry(s.glossary, id) })),
+      suppressValue: (value, kind) => {
+        const key = suppressionKey(value);
+        return set((s) => ({
+          suppressed: addSuppressed(s.suppressed, value, kind),
+          glossary: s.glossary.filter(
+            (entry) => suppressionKey(entry.term) !== key,
+          ),
+        }));
+      },
+      unsuppressValue: (value) =>
+        set((s) => ({ suppressed: removeSuppressed(s.suppressed, value) })),
+      clearSuppressed: () => set({ suppressed: [] }),
     }),
     {
       name: "kryptos-vault",
@@ -397,6 +441,8 @@ export const useVault = create<State>()(
           };
         }
         merged.ledger = dedupeLedger(merged.ledger);
+        merged.glossary = sanitizeGlossary(merged.glossary);
+        merged.suppressed = sanitizeSuppressed(merged.suppressed);
         return merged;
       },
     },

@@ -76,7 +76,7 @@ export function normalizeEntityKind(value: string): EntityKind | null {
   return KIND_ALIASES[key] ?? null;
 }
 
-export type HitSource = "model" | "regex" | "groq";
+export type HitSource = "model" | "regex" | "groq" | "glossary";
 
 export type Hit = {
   token: string;
@@ -542,7 +542,17 @@ function subtractSpan(text: string, span: Span, blockers: Span[]): Span[] {
   return pieces;
 }
 
-function collect(text: string, rule: Rule, spans: Span[]) {
+/** Case- and whitespace-insensitive key for locally suppressed values. */
+export function suppressionKey(value: string): string {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function collect(
+  text: string,
+  rule: Rule,
+  spans: Span[],
+  suppressed?: ReadonlySet<string>,
+) {
   const { re, kind } = rule;
   re.lastIndex = 0;
   let m: RegExpExecArray | null;
@@ -561,6 +571,7 @@ function collect(text: string, rule: Rule, spans: Span[]) {
     const end = start + value.length;
     if (rule.validate && !rule.validate(value)) continue;
     if (rule.embeddedGuard && isEmbeddedIdentifier(text, start, end)) continue;
+    if (suppressed?.has(suppressionKey(value))) continue;
     if (overlaps(spans, start, end)) continue;
     spans.push({ start, end, value, kind, source: "regex" });
   }
@@ -571,7 +582,10 @@ export function anonymize(
   prior: Hit[] = [],
   strict = false,
   ner: NerSpan[] = [],
+  suppressedValues: readonly string[] = [],
 ): { text: string; hits: Hit[] } {
+  const suppressed = new Set(suppressedValues.map(suppressionKey).filter(Boolean));
+
   // Model spans first, longest-first so a full address beats a stray number
   // inside it.
   const modelSpans: Span[] = [];
@@ -581,6 +595,7 @@ export function anonymize(
     if (span.start < 0 || span.end <= span.start || span.end > text.length) continue;
     const value = text.slice(span.start, span.end);
     if (!value.trim()) continue;
+    if (suppressed.has(suppressionKey(value))) continue;
     if (overlaps(modelSpans, span.start, span.end)) continue;
     modelSpans.push({
       start: span.start,
@@ -594,15 +609,15 @@ export function anonymize(
 
   // Deterministic patterns for identifiers that have a fixed shape.
   const regexSpans: Span[] = [];
-  for (const rule of RULES) collect(text, rule, regexSpans);
-  collect(text, { kind: "ORG", re: ORG_SUFFIX }, regexSpans);
+  for (const rule of RULES) collect(text, rule, regexSpans, suppressed);
+  collect(text, { kind: "ORG", re: ORG_SUFFIX }, regexSpans, suppressed);
 
   NAME.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = NAME.exec(text))) {
     const value = m[0];
     const first = value.split(/\s+/)[0] ?? "";
-    if (STOP.has(first)) {
+    if (STOP.has(first) || suppressed.has(suppressionKey(value))) {
       NAME.lastIndex = m.index + first.length;
       continue;
     }
@@ -620,7 +635,7 @@ export function anonymize(
     let hit: RegExpExecArray | null;
     while ((hit = one.exec(text))) {
       const value = hit[0];
-      if (STOP.has(value)) continue;
+      if (STOP.has(value) || suppressed.has(suppressionKey(value))) continue;
       if (overlaps(regexSpans, hit.index, hit.index + value.length)) continue;
       regexSpans.push({ start: hit.index, end: hit.index + value.length, value, kind: "PERSON", source: "regex" });
     }

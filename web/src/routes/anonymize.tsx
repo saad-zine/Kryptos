@@ -1,18 +1,69 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { CornerDownLeft, Loader2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  CornerDownLeft,
+  Copy,
+  Download,
+  FileDown,
+  FileText,
+  History,
+  Loader2,
+  Paperclip,
+  ScanFace,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Type,
+  Upload,
+  X,
+} from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EntityPanel, type ReviewEntity } from "@/components/anonymize/entity-panel";
 import { GroqPanel } from "@/components/anonymize/groq-panel";
 import { ImageReview } from "@/components/anonymize/image-review";
-import { MarkFileText, MarkUpload } from "@/components/marks";
+import { PdfReview } from "@/components/anonymize/pdf-review";
+import { ProgressCard } from "@/components/anonymize/progress-card";
+import { TermsPanel } from "@/components/anonymize/terms-panel";
+import {
+  Popover,
+  PopoverPortal,
+  PopoverPositioner,
+  PopoverPopup,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { downloadBlob } from "@/lib/blur";
 import {
   SAMPLE,
   anonymize,
-  applySelection,
-  restore,
-  segments,
+  type EntityKind,
   type Hit,
 } from "@/lib/anonymize";
+import {
+  applyDecisionsToEntities,
+  applyDecisionsToText,
+  decisionFor,
+  defaultTokenForKind,
+  disabledTokens,
+  effectiveKind,
+  isRedacted,
+  previewSegments,
+  replacementFor,
+  setCategoryDecision,
+  type DecisionMap,
+  type EntityDecision,
+} from "@/lib/anonymize-decisions";
+import {
+  auditReportFilename,
+  buildAuditReport,
+  formatAuditReport,
+} from "@/lib/audit-report";
 import {
   GROQ_MODELS,
   checkService,
@@ -20,39 +71,41 @@ import {
   detectPii,
   type DetectBundle,
 } from "@/lib/detect";
-import { ACCEPT, extractText, formatSize, readable } from "@/lib/files";
-import { saveAnonymizedPass } from "@/lib/document-history";
 import { anonymizeAnalyzedDocument } from "@/lib/document-detect";
+import { saveAnonymizedPass } from "@/lib/document-history";
+import { suppressedValues } from "@/lib/feedback";
+import {
+  addManualRegion,
+  removeManualRegion,
+} from "@/lib/document-image";
+import { newDocumentId, type DocumentEntity, type Rect } from "@/lib/document-model";
+import { renderDocumentOutput, type RenderProgress } from "@/lib/document-render";
+import { isAbortError } from "@/lib/docling";
+import { ACCEPT, extractText, formatSize, readable } from "@/lib/files";
 import {
   sanitizeHistoryEntities,
   sanitizeHistoryPages,
 } from "@/lib/history-sanitize";
+import { isOcrFile } from "@/lib/ocr";
+import {
+  anonymizeToPdf,
+  isPdfApiFile,
+  type PdfAnonymizationResult,
+} from "@/lib/pdf-api";
 import {
   analyzeDocument,
   makeRecordForAnalyzed,
   sourceKindFor,
   type AnalyzedDocument,
 } from "@/lib/pdf-pipeline";
-import { newDocumentId, type DocumentEntity, type Rect } from "@/lib/document-model";
-import {
-  addManualRegion,
-  removeManualRegion,
-} from "@/lib/document-image";
-import { renderDocumentOutput } from "@/lib/document-render";
-import { saveDocument } from "@/lib/document-store";
-import { isAbortError } from "@/lib/docling";
-import { isImageFile, isOcrFile, isPdfFile, ocrStageLabel } from "@/lib/ocr";
-import {
-  anonymizeToPdf,
-  isPdfApiFile,
-  type PdfAnonymizationResult,
-} from "@/lib/pdf-api";
 import { relayModels } from "@/lib/relay";
+import { scanResidualRisk } from "@/lib/residual-risk";
 import { useVault } from "@/lib/store";
+import { saveDocument } from "@/lib/document-store";
 
 export const Route = createFileRoute("/anonymize")({ component: Anonymize });
 
-type RunPhase = "rules" | "done" | "cancelled";
+type RunPhase = "done" | "cancelled";
 
 type DocumentRun = {
   analysis: AnalyzedDocument;
@@ -63,25 +116,42 @@ type DocumentRun = {
   recordId: string;
 };
 
-function selectedEntitiesFor(run: DocumentRun, disabled: string[]): DocumentEntity[] {
-  const off = new Set(disabled);
-  return run.entities.map((entity) => ({
-    ...entity,
-    occurrences: entity.occurrences.map((occurrence) => ({
-      ...occurrence,
-      enabled: occurrence.enabled && !off.has(entity.token),
-    })),
-  }));
-}
-
 type AnonymizeRun = {
   /** Source text this run belongs to; stale runs are never applied to new text. */
   text: string;
   threshold: number;
+  strict: boolean;
   ner: DetectBundle | null;
   phase: RunPhase;
+  /** Values suppressed at scan time; snapshot so in-run keeps stay reviewable. */
+  suppressed?: string[];
   document?: DocumentRun;
 };
+
+type ProgressState = {
+  step: "reading" | "detecting" | "review";
+  detail?: string;
+  percent?: number;
+};
+
+type HistoryNote = { text: string; tone: "ok" | "error" };
+
+function exportLabel(progress: RenderProgress) {
+  if (progress.stage === "assembling") return "Assembling anonymized PDF…";
+  if (progress.stage === "redacting") {
+    return progress.page
+      ? `Redacting page ${progress.page} of ${progress.pages}`
+      : "Redacting document";
+  }
+  return progress.page
+    ? `Rendering page ${progress.page} of ${progress.pages}`
+    : "Rendering document";
+}
+
+function countOccurrences(text: string, needle: string) {
+  if (!needle) return 0;
+  return text.split(needle).length - 1;
+}
 
 function Anonymize() {
   const [source, setSource] = useState("");
@@ -89,45 +159,52 @@ function Anonymize() {
   const [fileName, setFileName] = useState("");
   const [fileSize, setFileSize] = useState(0);
   const [fileError, setFileError] = useState("");
-  const [ocrNote, setOcrNote] = useState("");
-  const [ocrBusy, setOcrBusy] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [pdfBusy, setPdfBusy] = useState(false);
-  const [pdfError, setPdfError] = useState("");
-  const [pdfResult, setPdfResult] = useState<PdfAnonymizationResult | null>(null);
-  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+
   const ledger = useVault((s) => s.ledger);
   const remember = useVault((s) => s.remember);
   const record = useVault((s) => s.record);
-  const [logged, setLogged] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [rendering, setRendering] = useState(false);
-  const [historyNote, setHistoryNote] = useState("");
-
   const strict = useVault((s) => s.strict);
+  const setStrict = useVault((s) => s.setStrict);
   const threshold = useVault((s) => s.threshold);
   const setThreshold = useVault((s) => s.setThreshold);
   const groqKey = useVault((s) => s.anonymizeGroqKey);
   const groqModel = useVault((s) => s.anonymizeGroqModel);
   const groqEnabled = useVault((s) => s.anonymizeGroqEnabled);
+  const glossary = useVault((s) => s.glossary);
+  const suppressed = useVault((s) => s.suppressed);
+
   const [run, setRun] = useState<AnonymizeRun | null>(null);
+  const [decisions, setDecisions] = useState<DecisionMap>({});
   const [analyzing, setAnalyzing] = useState(false);
-  const [documentProgress, setDocumentProgress] = useState("");
+  const [progress, setProgress] = useState<ProgressState | null>(null);
   const [service, setService] = useState<"checking" | "online" | "offline">("checking");
-  const [disabled, setDisabled] = useState<string[]>([]);
-  const [showOriginals, setShowOriginals] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [pdfView, setPdfView] = useState<"visual" | "text">("visual");
+  const [activeToken, setActiveToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [logged, setLogged] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  const [historyNote, setHistoryNote] = useState<HistoryNote | null>(null);
+  const [exportProgress, setExportProgress] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [workspaceAdvancedOpen, setWorkspaceAdvancedOpen] = useState(false);
   const [groqOpen, setGroqOpen] = useState(false);
   const [groqModels, setGroqModels] = useState<string[]>(GROQ_MODELS);
   const [groqFetching, setGroqFetching] = useState(false);
   const [groqError, setGroqError] = useState("");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+  const [pdfResult, setPdfResult] = useState<PdfAnonymizationResult | null>(null);
+  const [tab, setTab] = useState<"review" | "terms">("review");
+
   const runSeq = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const ocrRequest = useRef<AbortController | null>(null);
   const pdfRequest = useRef<AbortController | null>(null);
   const copyTimer = useRef<number | null>(null);
+  const reduceMotion = useReducedMotion() ?? false;
 
   const groqConfig = configuredGroq(groqEnabled, groqKey, groqModel);
   const groqReady = groqConfig !== null;
@@ -149,112 +226,228 @@ function Anonymize() {
   useEffect(
     () => () => {
       abortRef.current?.abort();
-      ocrRequest.current?.abort();
       pdfRequest.current?.abort();
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
     },
     [],
   );
 
-  // Object URLs for the optional source preview and Python-service PDF. They
-  // point at local files/blobs only and are revoked whenever the source changes.
-  useEffect(() => {
-    if (!previewUrl) return;
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [previewUrl]);
-
-  useEffect(() => {
-    if (!pdfResult) {
-      setPdfPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(pdfResult.blob);
-    setPdfPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [pdfResult]);
-
   function cancelPending() {
     abortRef.current?.abort();
     abortRef.current = null;
     runSeq.current += 1;
     setAnalyzing(false);
+    setProgress(null);
   }
 
-  function resetAnalysis() {
+  function clearAll() {
     cancelPending();
+    pdfRequest.current?.abort();
+    pdfRequest.current = null;
+    setPdfBusy(false);
+    setPdfError("");
+    setPdfResult(null);
     setRun(null);
-    setDisabled([]);
-    setShowOriginals(false);
+    setSource("");
+    setFile(null);
+    setFileName("");
+    setFileSize(0);
+    setFileError("");
+    setDecisions({});
+    setShowOriginal(false);
+    setPdfView("visual");
+    setActiveToken(null);
     setCopied(false);
-    setDocumentProgress("");
+    setLogged(false);
+    setHistoryNote(null);
+    setExportProgress(null);
+    setWorkspaceAdvancedOpen(false);
   }
 
-  async function runAnalysis() {
+  function resetReview() {
+    const vault = useVault.getState();
+    for (const entity of reviewEntities) {
+      if (!isRedacted(decisions, entity.token)) vault.unsuppressValue(entity.value);
+    }
+    setDecisions({});
+    setActiveToken(null);
+    setCopied(false);
+    setLogged(false);
+    setHistoryNote(null);
+  }
+
+  function touchReview() {
+    setCopied(false);
+    setLogged(false);
+    setHistoryNote(null);
+  }
+
+  function removeAttachedFile() {
+    setFile(null);
+    setFileName("");
+    setFileSize(0);
+    setFileError("");
+  }
+
+  async function startText() {
     const text = source;
-    if ((!text.trim() && !file) || analyzing) return;
+    if (!text.trim() || analyzing) return;
     cancelPending();
     const controller = new AbortController();
     abortRef.current = controller;
-    const seq = runSeq.current;
+    const seq = ++runSeq.current;
     const state = useVault.getState();
     const activeThreshold = state.threshold;
+    const suppressedSnapshot = suppressedValues(state.suppressed);
     const groq = configuredGroq(
       state.anonymizeGroqEnabled,
       state.anonymizeGroqKey,
       state.anonymizeGroqModel,
     );
     setAnalyzing(true);
-    setDocumentProgress("");
-    setDisabled([]);
-    setShowOriginals(false);
+    setRun(null);
+    setDecisions({});
+    setActiveToken(null);
+    setShowOriginal(false);
     setCopied(false);
     setLogged(false);
-    setHistoryNote("");
-    setRun({ text, threshold: activeThreshold, ner: null, phase: "rules" });
-    // Let the instant rule-based copy paint before extraction/detection starts.
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => resolve());
+    setHistoryNote(null);
+    setExportProgress(null);
+    setProgress({
+      step: "detecting",
+      detail: groq ? "Rules, local model and Groq" : "Rules and local model",
     });
-    if (seq !== runSeq.current || controller.signal.aborted) return;
+    try {
+      const bundle = await detectPii(text, {
+        threshold: activeThreshold,
+        groq,
+        signal: controller.signal,
+      });
+      if (seq !== runSeq.current || controller.signal.aborted) return;
+      setRun({
+        text,
+        threshold: activeThreshold,
+        strict: state.strict,
+        ner: bundle,
+        phase: "done",
+        suppressed: suppressedSnapshot,
+      });
+      setService(bundle.online ? "online" : "offline");
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setFileError(err instanceof Error ? err.message : "Could not analyze that text.");
+      }
+    } finally {
+      if (seq === runSeq.current) {
+        setAnalyzing(false);
+        setProgress(null);
+        abortRef.current = null;
+      }
+    }
+  }
 
-    if (file && sourceKindFor(file) !== "text") {
-      try {
-        setDocumentProgress("Reading document…");
-        const analysis = await analyzeDocument(file, {
+  async function processFile(target: File) {
+    const problem = readable(target);
+    if (problem) {
+      setFileError(problem);
+      return;
+    }
+    cancelPending();
+    pdfRequest.current?.abort();
+    pdfRequest.current = null;
+    setPdfBusy(false);
+    setPdfError("");
+    setPdfResult(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++runSeq.current;
+    const state = useVault.getState();
+    const activeThreshold = state.threshold;
+    const suppressedSnapshot = suppressedValues(state.suppressed);
+    const groq = configuredGroq(
+      state.anonymizeGroqEnabled,
+      state.anonymizeGroqKey,
+      state.anonymizeGroqModel,
+    );
+    setFile(target);
+    setFileName(target.name);
+    setFileSize(target.size);
+    setFileError("");
+    setSource("");
+    setRun(null);
+    setDecisions({});
+    setActiveToken(null);
+    setShowOriginal(false);
+    setPdfView("visual");
+    setCopied(false);
+    setLogged(false);
+    setHistoryNote(null);
+    setExportProgress(null);
+    setAnalyzing(true);
+    setProgress({
+      step: "reading",
+      detail: isOcrFile(target) ? "Opening document" : "Reading file",
+    });
+    try {
+      if (isOcrFile(target)) {
+        const analysis = await analyzeDocument(target, {
           signal: controller.signal,
-          onProgress: (progress) => {
+          onProgress: (update) => {
             if (seq !== runSeq.current) return;
-            if (progress.stage === "extracting") {
-              setDocumentProgress(
-                progress.page
-                  ? `Reading page ${progress.page} of ${progress.pages}`
-                  : "Reading document…",
-              );
-            } else if (progress.stage === "rendering") {
-              setDocumentProgress(
-                progress.page
-                  ? `Rendering page ${progress.page} of ${progress.pages}`
-                  : "Rendering document…",
-              );
-            } else if (progress.stage === "recognizing") {
-              setDocumentProgress(
-                progress.page
-                  ? `OCR page ${progress.page} of ${progress.pages}`
-                  : "Running OCR…",
-              );
+            if (update.stage === "extracting") {
+              setProgress({
+                step: "reading",
+                detail: update.page
+                  ? `Reading page ${update.page} of ${update.pages}`
+                  : "Reading document",
+              });
+            } else if (update.stage === "rendering") {
+              setProgress({
+                step: "reading",
+                detail: update.page
+                  ? `Preparing page ${update.page} of ${update.pages}`
+                  : "Preparing pages",
+              });
+            } else if (update.stage === "recognizing") {
+              setProgress({
+                step: "reading",
+                detail: update.page
+                  ? `Recognizing text on page ${update.page} of ${update.pages}`
+                  : "Recognizing text",
+                percent:
+                  typeof update.progress === "number"
+                    ? Math.round(update.progress * 100)
+                    : undefined,
+              });
             } else {
-              setDocumentProgress("Detecting sensitive values…");
+              setProgress({ step: "reading", detail: "Mapping text" });
             }
           },
         });
         if (seq !== runSeq.current || controller.signal.aborted) return;
-        setDocumentProgress("Detecting sensitive values…");
+        setProgress({
+          step: "detecting",
+          detail: groq ? "Rules, local model and Groq" : "Rules and local model",
+        });
         const detected = await anonymizeAnalyzedDocument(analysis, {
-          strict,
+          strict: state.strict,
           threshold: activeThreshold,
           groq,
           signal: controller.signal,
           prior: useVault.getState().ledger,
+          suppressed: suppressedSnapshot,
+          onProgress: (update) => {
+            if (seq !== runSeq.current) return;
+            if (analysis.pageCount > 1) {
+              setProgress({
+                step: "detecting",
+                detail:
+                  update.stage === "mapping"
+                    ? `Placing boxes on page ${update.page} of ${update.pages}`
+                    : `Scanning page ${update.page} of ${update.pages}`,
+              });
+            }
+          },
         });
         if (seq !== runSeq.current || controller.signal.aborted) return;
         const id = newDocumentId();
@@ -263,80 +456,165 @@ function Anonymize() {
         setRun({
           text: analysis.text,
           threshold: activeThreshold,
-          ner: {
-            entities: [],
-            local: null,
-            groq: null,
-            model: "page pipeline",
-            device: "browser",
-            ms: 0,
-            online: true,
-          },
+          strict: state.strict,
+          ner: null,
           phase: "done",
           document: {
             analysis,
             output,
             hits: detected.pageHits,
             entities: detected.entities,
-            fileName: fileName || "document",
+            fileName: target.name,
             recordId: id,
           },
         });
-        setService("online");
+      } else {
+        const text = await extractText(target, undefined, controller.signal);
+        if (seq !== runSeq.current || controller.signal.aborted) return;
+        setProgress({
+          step: "detecting",
+          detail: groq ? "Rules, local model and Groq" : "Rules and local model",
+        });
+        const bundle = await detectPii(text, {
+          threshold: activeThreshold,
+          groq,
+          signal: controller.signal,
+        });
+        if (seq !== runSeq.current || controller.signal.aborted) return;
+        setSource(text);
+        setRun({
+          text,
+          threshold: activeThreshold,
+          strict: state.strict,
+          ner: bundle,
+          phase: "done",
+          suppressed: suppressedSnapshot,
+        });
+        setService(bundle.online ? "online" : "offline");
+      }
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) return;
+      setFileError(err instanceof Error ? err.message : "Could not read that file.");
+    } finally {
+      if (seq === runSeq.current) {
         setAnalyzing(false);
-        setDocumentProgress("");
+        setProgress(null);
         abortRef.current = null;
-        return;
-      } catch (error) {
-        if (seq !== runSeq.current || controller.signal.aborted) {
-          setAnalyzing(false);
-          setDocumentProgress("");
-          return;
-        }
-        setDocumentProgress(
-          error instanceof Error ? error.message : "Could not analyze that document.",
-        );
-        setAnalyzing(false);
-        abortRef.current = null;
-        return;
       }
     }
-
-    let bundle: DetectBundle | null = null;
-    try {
-      bundle = await detectPii(text, {
-        threshold: activeThreshold,
-        groq,
-        signal: controller.signal,
-      });
-    } catch {
-      bundle = null;
-    }
-    if (seq !== runSeq.current || controller.signal.aborted) return;
-    const result: DetectBundle = bundle ?? {
-      entities: [],
-      local: null,
-      groq: null,
-      model: "regex fallback",
-      device: "unknown",
-      ms: 0,
-      online: false,
-    };
-    setRun({ text, threshold: activeThreshold, ner: result, phase: "done" });
-    setService(result.online ? "online" : "offline");
-    setAnalyzing(false);
-    setDocumentProgress("");
-    abortRef.current = null;
   }
 
-  function cancelAnalysis() {
-    cancelPending();
-    setDocumentProgress("");
-    setRun((current) =>
-      current && current.text === source
-        ? { ...current, ner: null, phase: "cancelled" }
-        : current,
+  function onFile(next: File) {
+    void processFile(next);
+  }
+
+  function submitComposer() {
+    if (analyzing) return;
+    if (file) {
+      void processFile(file);
+      return;
+    }
+    if (source.trim()) void startText();
+  }
+
+  function loadSample() {
+    clearAll();
+    setSource(SAMPLE);
+    setFileName("intake-note.txt");
+  }
+
+  async function redetect() {
+    const baseRun = run && run.text === source ? run : null;
+    if (!baseRun || analyzing) return;
+    const state = useVault.getState();
+    const activeThreshold = state.threshold;
+    const suppressedSnapshot = suppressedValues(state.suppressed);
+    const groq = configuredGroq(
+      state.anonymizeGroqEnabled,
+      state.anonymizeGroqKey,
+      state.anonymizeGroqModel,
     );
+    cancelPending();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++runSeq.current;
+    const documentRun = baseRun.document ?? null;
+    setAnalyzing(true);
+    setProgress({
+      step: "detecting",
+      detail: documentRun
+        ? "Re-scanning pages"
+        : groq
+          ? "Rules, local model and Groq"
+          : "Rules and local model",
+    });
+    try {
+      if (documentRun) {
+        const detected = await anonymizeAnalyzedDocument(documentRun.analysis, {
+          strict: state.strict,
+          threshold: activeThreshold,
+          groq,
+          signal: controller.signal,
+          prior: useVault.getState().ledger,
+          suppressed: suppressedSnapshot,
+          onProgress: (update) => {
+            if (seq === runSeq.current && documentRun.analysis.pageCount > 1) {
+              setProgress({
+                step: "detecting",
+                detail: `Scanning page ${update.page} of ${update.pages}`,
+              });
+            }
+          },
+        });
+        if (seq !== runSeq.current || controller.signal.aborted) return;
+        setRun({
+          ...baseRun,
+          threshold: activeThreshold,
+          strict: state.strict,
+          document: {
+            ...documentRun,
+            output: detected.pageOutputs.join("\n\n"),
+            hits: detected.pageHits,
+            entities: detected.entities,
+            recordId: newDocumentId(),
+          },
+        });
+      } else {
+        const bundle = await detectPii(source, {
+          threshold: activeThreshold,
+          groq,
+          signal: controller.signal,
+        });
+        if (seq !== runSeq.current || controller.signal.aborted) return;
+        setRun({
+          ...baseRun,
+          threshold: activeThreshold,
+          strict: state.strict,
+          ner: bundle,
+          phase: "done",
+          suppressed: suppressedSnapshot,
+        });
+        setService(bundle.online ? "online" : "offline");
+      }
+      setDecisions({});
+      setActiveToken(null);
+      setCopied(false);
+      setLogged(false);
+      setHistoryNote(null);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setHistoryNote({
+          text: err instanceof Error ? err.message : "Could not re-run detection.",
+          tone: "error",
+        });
+      }
+    } finally {
+      if (seq === runSeq.current) {
+        setAnalyzing(false);
+        setProgress(null);
+        abortRef.current = null;
+      }
+    }
   }
 
   async function fetchGroqModels() {
@@ -369,54 +647,186 @@ function Anonymize() {
 
   const activeRun = run && run.text === source ? run : null;
   const documentRun = activeRun?.document ?? null;
-  // Keep the selected token boxes for the future renderer, but for now the
-  // saved text output is produced from the all-enabled copy minus disabled tokens.
+  const isPdfDocument = Boolean(documentRun && documentRun.analysis.sourceKind === "pdf");
+  const isImageDocument = Boolean(
+    documentRun && documentRun.analysis.sourceKind === "image" && file,
+  );
+
   const result = useMemo(
     () =>
       activeRun
         ? activeRun.document
           ? { text: activeRun.document.output, hits: activeRun.document.hits }
-          : anonymize(source, ledger, strict, activeRun.ner?.entities ?? [])
+          : anonymize(
+              source,
+              ledger,
+              strict,
+              activeRun.ner?.entities ?? [],
+              activeRun.suppressed ?? [],
+            )
         : null,
     [activeRun, ledger, source, strict],
   );
   const localHits = useMemo(
-    () => (result ? result.hits.filter((h) => result.text.includes(h.token)) : []),
+    () => (result ? result.hits.filter((hit) => result.text.includes(hit.token)) : []),
     [result],
   );
-  const activeHits = useMemo(
-    () => localHits.filter((hit) => !disabled.includes(hit.token)),
-    [localHits, disabled],
-  );
+  const disabled = useMemo(() => disabledTokens(decisions), [decisions]);
   const reviewedText = useMemo(
-    () => (result ? applySelection(result.text, localHits, disabled) : ""),
-    [result, localHits, disabled],
-  );
-  const modelHits = (activeRun?.ner?.entities ?? []).filter(
-    (e) => e.end > e.start && e.source !== "regex",
-  );
-  const totalMs = activeRun?.ner?.ms ?? 0;
-  const settingsChanged = Boolean(activeRun?.ner && activeRun.threshold !== threshold);
-  const isImageDocument = Boolean(
-    documentRun && documentRun.analysis.sourceKind === "image" && file,
+    () => (result ? applyDecisionsToText(result.text, localHits, decisions) : ""),
+    [result, localHits, decisions],
   );
   const selectedEntities = useMemo(
-    () => (documentRun ? selectedEntitiesFor(documentRun, disabled) : []),
-    [documentRun, disabled],
+    () => (documentRun ? applyDecisionsToEntities(documentRun.entities, decisions) : []),
+    [documentRun, decisions],
   );
+  const reviewEntities = useMemo<ReviewEntity[]>(() => {
+    if (!activeRun) return [];
+    if (documentRun) {
+      return documentRun.entities.map((entity) => ({
+        token: entity.token,
+        kind: entity.kind,
+        value: entity.value,
+        occurrences: entity.occurrences.length,
+        pages: [...new Set(entity.occurrences.map((occurrence) => occurrence.page))],
+        source: entity.occurrences[0]?.source,
+        score: entity.occurrences.find((occurrence) => occurrence.score != null)?.score,
+      }));
+    }
+    return localHits.map((hit) => ({
+      token: hit.token,
+      kind: hit.kind,
+      value: hit.value,
+      occurrences: countOccurrences(result?.text ?? "", hit.token),
+      source: hit.source,
+      score: hit.score,
+    }));
+  }, [activeRun, documentRun, localHits, result]);
 
-  function toggleHit(token: string) {
-    if (analyzing || rendering) return;
-    setDisabled((current) =>
-      current.includes(token) ? current.filter((item) => item !== token) : [...current, token],
-    );
-    setCopied(false);
-    setLogged(false);
-    setHistoryNote("");
+  // Residual-risk checks run on the reviewed text: deliberate keeps and custom
+  // labels are ignored so only patterns the reviewer may have missed surface.
+  const residual = useMemo(() => {
+    if (!activeRun) return [];
+    const ignoreValues: string[] = [];
+    const ignoreLabels: string[] = [];
+    for (const entity of reviewEntities) {
+      const decision = decisionFor(decisions, entity.token);
+      if (decision.redact === false) ignoreValues.push(entity.value);
+      const replacement = decision.replacement?.trim();
+      if (replacement) ignoreLabels.push(replacement);
+    }
+    return scanResidualRisk(reviewedText, { ignoreValues, ignoreLabels });
+  }, [activeRun, reviewedText, reviewEntities, decisions]);
+
+  const hiddenCount = reviewEntities.filter((entity) =>
+    isRedacted(decisions, entity.token),
+  ).length;
+  const keptCount = reviewEntities.length - hiddenCount;
+  const redactedHits = localHits.filter((hit) => isRedacted(decisions, hit.token));
+  const totalMs = activeRun?.ner?.ms ?? 0;
+  const settingsChanged = Boolean(
+    activeRun && (activeRun.threshold !== threshold || activeRun.strict !== strict),
+  );
+  const busy = analyzing || rendering || saving;
+  const faceCount = documentRun
+    ? documentRun.analysis.pages.reduce(
+        (sum, page) => sum + page.images.filter((region) => region.kind === "face").length,
+        0,
+      )
+    : 0;
+  const activeEntity = activeToken
+    ? reviewEntities.find((entity) => entity.token === activeToken)
+    : null;
+  const activeLabel = activeEntity
+    ? isRedacted(decisions, activeEntity.token)
+      ? replacementFor(activeEntity, decisionFor(decisions, activeEntity.token))
+      : activeEntity.value
+    : null;
+
+  function updateDecision(token: string, patch: Partial<EntityDecision>) {
+    if (busy) return;
+    setDecisions((current) => {
+      const base = decisionFor(current, token);
+      const next = { ...base, ...patch };
+      const clean: EntityDecision = { redact: next.redact !== false };
+      if (next.replacement?.trim()) clean.replacement = next.replacement;
+      if (next.kind) clean.kind = next.kind;
+      const copy = { ...current };
+      if (clean.redact && !clean.replacement && !clean.kind) delete copy[token];
+      else copy[token] = clean;
+      return copy;
+    });
+    touchReview();
+  }
+
+  function toggleEntity(token: string, redact: boolean) {
+    if (busy) return;
+    const entity = reviewEntities.find((item) => item.token === token);
+    if (entity) {
+      const vault = useVault.getState();
+      if (redact) vault.unsuppressValue(entity.value);
+      else vault.suppressValue(entity.value, effectiveKind(entity.kind, decisions, token));
+    }
+    updateDecision(token, { redact });
+  }
+
+  function renameEntity(token: string, replacement: string) {
+    updateDecision(token, { replacement });
+  }
+
+  function reclassifyEntity(token: string, kind: EntityKind) {
+    if (busy) return;
+    const entity = reviewEntities.find((item) => item.token === token);
+    if (!entity) return;
+    setDecisions((current) => {
+      const base = decisionFor(current, token);
+      const currentKind = base.kind ?? entity.kind;
+      if (currentKind === kind) return current;
+      const replacement = base.replacement?.trim();
+      const generatedForPrevious = base.kind
+        ? new RegExp(`^\\[\\[${base.kind}_\\d+\\]\\]$`).test(replacement ?? "")
+        : false;
+      const wasDefault =
+        !replacement || replacement === token || generatedForPrevious;
+      let nextReplacement = base.replacement;
+      if (wasDefault) {
+        if (kind === entity.kind) {
+          nextReplacement = token;
+        } else {
+          const used = new Set<string>();
+          for (const item of reviewEntities) {
+            used.add(item.token);
+            const decision = current[item.token];
+            if (decision?.replacement) used.add(decision.replacement);
+          }
+          nextReplacement = defaultTokenForKind(kind, used);
+        }
+      }
+      const decision: EntityDecision = { redact: base.redact !== false };
+      if (nextReplacement && nextReplacement !== token) decision.replacement = nextReplacement;
+      if (kind !== entity.kind) decision.kind = kind;
+      const copy = { ...current };
+      if (decision.redact && !decision.replacement && !decision.kind) delete copy[token];
+      else copy[token] = decision;
+      return copy;
+    });
+    touchReview();
+  }
+
+  function toggleCategory(kind: EntityKind, redact: boolean) {
+    if (busy) return;
+    const vault = useVault.getState();
+    for (const entity of reviewEntities) {
+      if (effectiveKind(entity.kind, decisions, entity.token) !== kind) continue;
+      if (redact) vault.unsuppressValue(entity.value);
+      else vault.suppressValue(entity.value, kind);
+    }
+    setDecisions((current) => setCategoryDecision(current, reviewEntities, kind, redact));
+    touchReview();
   }
 
   function addManualBox(rect: Rect) {
-    if (analyzing || rendering) return;
+    if (busy) return;
     setRun((current) => {
       if (!current?.document || current.document.analysis.sourceKind !== "image") return current;
       const analysis = current.document.analysis;
@@ -426,13 +836,11 @@ function Anonymize() {
         document: { ...current.document, analysis: { ...analysis, pages } },
       };
     });
-    setCopied(false);
-    setLogged(false);
-    setHistoryNote("");
+    touchReview();
   }
 
   function removeManualBox(regionId: string) {
-    if (analyzing || rendering) return;
+    if (busy) return;
     setRun((current) => {
       if (!current?.document || current.document.analysis.sourceKind !== "image") return current;
       const analysis = current.document.analysis;
@@ -442,17 +850,7 @@ function Anonymize() {
         document: { ...current.document, analysis: { ...analysis, pages } },
       };
     });
-    setCopied(false);
-    setLogged(false);
-    setHistoryNote("");
-  }
-
-  function setAllHidden(hidden: boolean) {
-    if (analyzing || rendering) return;
-    setDisabled(hidden ? [] : localHits.map((hit) => hit.token));
-    setCopied(false);
-    setLogged(false);
-    setHistoryNote("");
+    touchReview();
   }
 
   async function copyText() {
@@ -465,76 +863,6 @@ function Anonymize() {
     } catch {
       setCopied(false);
     }
-  }
-
-  async function onFile(file: File) {
-    const problem = readable(file);
-    if (problem) {
-      setFileError(problem);
-      return;
-    }
-    resetAnalysis();
-    ocrRequest.current?.abort();
-    ocrRequest.current = null;
-    pdfRequest.current?.abort();
-    pdfRequest.current = null;
-    setOcrBusy(false);
-    setPdfBusy(false);
-    setPdfError("");
-    setPdfResult(null);
-    setFileError("");
-    setOcrNote("");
-    setDocumentProgress("");
-    setPreviewUrl(URL.createObjectURL(file));
-    if (isOcrFile(file)) {
-      // PDF pages and images go through the geometry pipeline in runAnalysis.
-      setSource("");
-      setFile(file);
-      setFileName(file.name);
-      setFileSize(file.size);
-      setLogged(false);
-      setHistoryNote("");
-      return;
-    }
-    const controller = new AbortController();
-    ocrRequest.current = controller;
-    setOcrBusy(true);
-    try {
-      const text = await extractText(
-        file,
-        (progress) => {
-          if (ocrRequest.current !== controller) return;
-          setOcrNote(`${file.name} · ${ocrStageLabel(progress.stage, progress.page, progress.pages)}…`);
-        },
-        controller.signal,
-      );
-      if (ocrRequest.current !== controller) return;
-      setSource(text);
-      setFile(file);
-      setFileName(file.name);
-      setFileSize(file.size);
-      setLogged(false);
-      setHistoryNote("");
-      setFileError("");
-    } catch (err) {
-      if (isAbortError(err)) return;
-      setFileError(err instanceof Error ? err.message : "Couldn't read that file.");
-      setFileName(file.name);
-      setFileSize(file.size);
-    } finally {
-      if (ocrRequest.current === controller) {
-        ocrRequest.current = null;
-        setOcrBusy(false);
-        setOcrNote("");
-      }
-    }
-  }
-
-  function cancelOcr() {
-    ocrRequest.current?.abort();
-    ocrRequest.current = null;
-    setOcrBusy(false);
-    setOcrNote("");
   }
 
   // Optional: send the source to the local Python service. That service only
@@ -573,50 +901,28 @@ function Anonymize() {
     URL.revokeObjectURL(url);
   }
 
-  function clearSource() {
-    resetAnalysis();
-    ocrRequest.current?.abort();
-    ocrRequest.current = null;
-    pdfRequest.current?.abort();
-    pdfRequest.current = null;
-    setOcrBusy(false);
-    setPdfBusy(false);
-    setPdfError("");
-    setPdfResult(null);
-    setSource("");
-    setFile(null);
-    setPreviewUrl(null);
-    setFileName("");
-    setFileSize(0);
-    setFileError("");
-    setOcrNote("");
-    setDocumentProgress("");
-    setLogged(false);
-    setHistoryNote("");
-  }
-
   async function commit() {
-    if ((!source.trim() && !file) || !activeRun || analyzing || saving) return;
+    if (!activeRun || analyzing || saving || rendering) return;
     const title = fileName || source.replace(/\s+/g, " ").slice(0, 48) || "Pasted text";
-    const fresh = activeHits.filter((h) => !ledger.some((p) => p.token === h.token));
-    remember(activeHits);
+    const fresh = redactedHits.filter((hit) => !ledger.some((p) => p.token === hit.token));
+    remember(redactedHits);
     record(
       {
         kind: "document",
         title,
-        entities: activeHits.length,
+        entities: redactedHits.length,
       },
       fresh.length,
       true,
     );
     setSaving(true);
-    setHistoryNote("");
+    setHistoryNote(null);
     try {
       const keepOriginal = useVault.getState().keepDocumentOriginals;
       if (documentRun) {
         if (!file) throw new Error("The original file is no longer available.");
         const entities = sanitizeHistoryEntities(
-          selectedEntitiesFor(documentRun, disabled),
+          applyDecisionsToEntities(documentRun.entities, decisions),
           keepOriginal,
         );
         const recordData = makeRecordForAnalyzed({
@@ -628,21 +934,14 @@ function Anonymize() {
           keepOriginal,
         });
         const pages = sanitizeHistoryPages(documentRun.analysis.pages, keepOriginal);
-        setDocumentProgress("Rendering anonymized document…");
+        setExportProgress("Rendering anonymized document…");
         const rendered = await renderDocumentOutput(
           file,
           documentRun.analysis,
           entities,
           {
             disabled,
-            onProgress: (progress) =>
-              setDocumentProgress(
-                progress.stage === "assembling"
-                  ? "Assembling anonymized PDF…"
-                  : progress.page
-                    ? `Redacting page ${progress.page} of ${progress.pages}`
-                    : "Rendering document…",
-              ),
+            onProgress: (update) => setExportProgress(exportLabel(update)),
           },
         );
         await saveDocument({
@@ -667,49 +966,48 @@ function Anonymize() {
           anonymized: reviewedText,
           hits: localHits,
           disabled,
+          decisions,
           file,
           keepOriginal,
         });
       }
       setLogged(true);
-      setHistoryNote("Saved to History");
     } catch (err) {
-      setHistoryNote(
-        err instanceof Error ? err.message : "Could not save this document to History.",
-      );
+      setHistoryNote({
+        text:
+          err instanceof Error ? err.message : "Could not save this document to History.",
+        tone: "error",
+      });
     } finally {
       setSaving(false);
-      setDocumentProgress("");
+      setExportProgress(null);
     }
   }
 
   async function download() {
-    if (!activeRun) return;
+    if (!activeRun || rendering || saving) return;
     if (documentRun) {
-      if (!file || rendering) return;
+      if (!file) return;
       setRendering(true);
-      setDocumentProgress("Rendering anonymized document…");
+      setHistoryNote(null);
+      setExportProgress("Rendering anonymized document…");
       try {
-        const entities = selectedEntitiesFor(documentRun, disabled);
+        const entities = applyDecisionsToEntities(documentRun.entities, decisions);
         const rendered = await renderDocumentOutput(file, documentRun.analysis, entities, {
           disabled,
-          onProgress: (progress) =>
-            setDocumentProgress(
-              progress.stage === "assembling"
-                ? "Assembling anonymized PDF…"
-                : progress.page
-                  ? `Redacting page ${progress.page} of ${progress.pages}`
-                  : "Rendering document…",
-            ),
+          onProgress: (update) => setExportProgress(exportLabel(update)),
         });
         const ext = rendered.mime === "application/pdf" ? "pdf" : "png";
         const base = (fileName || "anonymized").replace(/\.\w+$/, "");
         downloadBlob(rendered.blob, `${base}.anonymized.${ext}`);
       } catch (err) {
-        setHistoryNote(err instanceof Error ? err.message : "Could not render the document.");
+        setHistoryNote({
+          text: err instanceof Error ? err.message : "Could not render the document.",
+          tone: "error",
+        });
       } finally {
         setRendering(false);
-        setDocumentProgress("");
+        setExportProgress(null);
       }
       return;
     }
@@ -722,661 +1020,826 @@ function Anonymize() {
     URL.revokeObjectURL(url);
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-end justify-between gap-3 px-6 py-4 md:px-10">
-        <div>
-          <div className="text-[11px] text-faint">Anonymize</div>
-          <h1 className="text-sm text-fg">Source and the copy that would leave</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => picker.current?.click()}
-            className="inline-flex items-center gap-2 rounded-full bg-raised px-4 py-2 text-sm text-fg transition-colors hover:bg-line/60"
-          >
-            <MarkUpload className="size-4" />
-            Upload file
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              resetAnalysis();
-              ocrRequest.current?.abort();
-              ocrRequest.current = null;
-              pdfRequest.current?.abort();
-              pdfRequest.current = null;
-              setOcrBusy(false);
-              setPdfBusy(false);
-              setPdfError("");
-              setPdfResult(null);
-              setSource(SAMPLE);
-              setFile(null);
-              setPreviewUrl(null);
-              setFileName("intake-note.txt");
-              setFileSize(0);
-              setFileError("");
-              setOcrNote("");
-              setLogged(false);
-              setHistoryNote("");
-            }}
-            className="rounded-full px-4 py-2 text-sm text-muted transition-colors hover:bg-raised/60 hover:text-fg"
-          >
-            Load a sample
-          </button>
-          <button
-            type="button"
-            onClick={() => void commit()}
-            disabled={!activeRun || analyzing || saving || rendering || (!source.trim() && !file)}
-            className="rounded-full bg-fg px-4 py-2 text-sm text-ink disabled:opacity-40"
-          >
-            {saving ? "Saving…" : logged ? "Recorded" : "Count this pass"}
-          </button>
-        </div>
-      </div>
-
-      <div className="px-6 pb-3 md:px-10">
-        <GroqPanel
-          open={groqOpen}
-          onToggleOpen={() => setGroqOpen((open) => !open)}
-          models={groqModels}
-          fetching={groqFetching}
-          error={groqError}
-          onFetchModels={() => void fetchGroqModels()}
-        />
-      </div>
-
-      {historyNote && (
-        <p
-          role="status"
-          className="px-6 pb-2 text-[11px] text-muted md:px-10"
-        >
-          {historyNote}
-        </p>
-      )}
-
-      <div className="grid min-h-0 flex-1 auto-rows-max overflow-y-auto lg:auto-rows-fr lg:grid-cols-[1fr_1fr] lg:overflow-hidden">
-        <section
-          className="relative flex flex-col border-b border-line/60 lg:min-h-0 lg:border-r lg:border-b-0"
-          onDragEnter={(e) => {
-            if (e.dataTransfer.types.includes("Files")) {
-              e.preventDefault();
-              setDragOver(true);
+  function downloadReviewReport() {
+    if (!activeRun) return;
+    const entities = reviewEntities.map((entity) => {
+      const decision = decisionFor(decisions, entity.token);
+      return {
+        token: entity.token,
+        kind: entity.kind,
+        value: entity.value,
+        occurrences: entity.occurrences,
+        source: entity.source,
+        score: entity.score,
+        redact: decision.redact !== false,
+        replacement: decision.replacement,
+        effectiveKind: decision.kind,
+      };
+    });
+    const report = buildAuditReport({
+      title: fileName || "Pasted text",
+      entities,
+      residual,
+      glossaryCount: glossary.length,
+      suppressedCount: suppressed.length,
+      detector: documentRun
+        ? undefined
+        : activeRun.ner
+          ? {
+              model: activeRun.ner.model,
+              online: activeRun.ner.online,
+              ms: activeRun.ner.ms,
             }
-          }}
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes("Files")) e.preventDefault();
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            const f = e.dataTransfer.files?.[0];
-            if (f) void onFile(f);
-          }}
-        >
-          <input
-            ref={picker}
-            type="file"
-            accept={ACCEPT}
-            className="hidden"
-            aria-label="Upload a text file"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void onFile(f);
-              e.target.value = "";
-            }}
-          />
-          <div className="flex items-center justify-between gap-3 px-6 py-3 text-xs tracking-wide text-faint uppercase">
-            <span className="flex items-center gap-2">
-              Source
-              {groqReady && (
-                <span className="rounded-full bg-amber-400/10 px-1.5 py-0.5 text-[9px] normal-case text-amber-400">
-                  sent to Groq
-                </span>
-              )}
-            </span>
-            {(source || file) && (
-              <button
-                type="button"
-                onClick={clearSource}
-                className="text-muted normal-case hover:text-fg"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-          {fileName && (source || file) && (
-            <div className="mx-6 mb-3 flex items-center gap-2 self-start rounded-lg bg-raised/60 px-2.5 py-1.5 text-[12px]">
-              <MarkUpload className="size-3.5 text-muted" />
-              <span className="max-w-[16rem] truncate text-fg">{fileName}</span>
-              {fileSize > 0 && <span className="text-faint">{formatSize(fileSize)}</span>}
-            </div>
-          )}
-          {previewUrl && file && (isImageFile(file) || isPdfFile(file)) && (
-            <div className="mx-6 mb-3 overflow-hidden rounded-lg bg-raised/60">
-              <div className="flex items-center gap-2 border-b border-line/40 px-3 py-2 text-[11px] uppercase text-faint">
-                <MarkFileText className="size-3.5" />
-                <span>Source preview</span>
-              </div>
-              {isImageFile(file) ? (
-                <img
-                  src={previewUrl}
-                  alt={`Source preview of ${fileName}`}
-                  className="max-h-64 w-full bg-bg object-contain p-2"
-                />
-              ) : (
-                <iframe
-                  src={previewUrl}
-                  className="h-64 w-full border-none bg-bg"
-                  title={`Source preview of ${fileName}`}
-                />
-              )}
-            </div>
-          )}
-          {(ocrBusy || ocrNote) && (
-            <div className="mx-6 mb-3 flex items-center justify-between gap-3 rounded-lg bg-raised/60 px-3 py-2 text-[12px] text-muted">
-              <p role="status">{ocrNote || "Preparing OCR?"}</p>
-              {ocrBusy && (
-                <button
-                  type="button"
-                  onClick={cancelOcr}
-                  className="shrink-0 text-fg transition-colors hover:text-muted"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          )}
-          {fileError && (
-            <p
-              role="alert"
-              className="mx-6 mb-3 rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger"
-            >
-              {fileError}
-            </p>
-          )}
-          {documentProgress && !fileError && (
-            <p
-              role="status"
-              className="mx-6 mb-3 rounded-lg bg-raised/60 px-3 py-2 text-[12px] text-muted"
-            >
-              {documentProgress}
-            </p>
-          )}
-          {file && isPdfApiFile(file) && (
-            <div className="mx-6 mb-3 rounded-lg bg-raised/60 px-3 py-2.5 text-[12px]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-fg">Optional: face-blurred PDF (local Python service)</div>
-                  <div className="mt-0.5 text-faint">
-                    Only faces are blurred by the Python service. Its PDF text layer is raw OCR
-                    text, not anonymised — use the in-browser anonymized copy for text redaction.
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void runPdfAnonymization()}
-                    disabled={pdfBusy}
-                    className="rounded-full bg-fg px-3 py-1.5 text-ink disabled:opacity-40"
-                  >
-                    {pdfBusy ? "Working…" : pdfResult ? "Regenerate" : "Blur faces → PDF"}
-                  </button>
-                  {pdfResult && (
-                    <button
-                      type="button"
-                      onClick={downloadPdf}
-                      className="rounded-full bg-raised px-3 py-1.5 text-fg transition-colors hover:bg-line/60"
-                    >
-                      Download PDF
-                    </button>
-                  )}
-                </div>
-              </div>
-              {pdfResult && (
-                <p role="status" className="mt-2 text-muted">
-                  {pdfResult.summary.pages} page(s) · {pdfResult.summary.faces} face(s) detected
-                  and blurred{" · "}
-                  {pdfResult.summary.entities} entit
-                  {pdfResult.summary.entities === 1 ? "y" : "ies"} located
-                  {pdfResult.summary.unresolved > 0 &&
-                    ` · ${pdfResult.summary.unresolved} unresolved`}
-                  {" · "}status {pdfResult.summary.status}
-                </p>
-              )}
-              {pdfResult && pdfResult.summary.status !== "success" && (
-                <p className="mt-1 text-[12px] text-danger">
-                  {pdfResult.summary.faces === 0
-                    ? "No face was blurred. Check the PDF before sharing it."
-                    : "Some quality checks did not complete. Check the warnings before sharing the PDF."}
-                </p>
-              )}
-              {pdfResult &&
-                pdfResult.summary.warnings.filter(
-                  (warning) => !warning.includes("raw OCR text") && !warning.includes("not anonymised"),
-                )
-                  .length > 0 && (
-                  <ul className="mt-1 list-disc pl-4 text-[12px] text-danger">
-                    {pdfResult.summary.warnings
-                      .filter((warning) => !warning.includes("raw OCR text") && !warning.includes("not anonymised"))
-                      .map((warning, index) => (
-                        <li key={`${warning}-${index}`}>{warning}</li>
-                      ))}
-                  </ul>
-                )}
-              {pdfResult && !pdfResult.summary.textAnonymized && (
-                <p className="mt-1 text-faint">
-                  The PDF text layer is raw OCR text, not anonymised.
-                </p>
-              )}
-              {pdfResult && pdfPreviewUrl && (
-                <iframe
-                  src={pdfPreviewUrl}
-                  className="mt-2 h-64 w-full rounded-lg border border-line/60 bg-bg"
-                  title={`Preview of ${pdfResult.filename}`}
-                />
-              )}
-              {pdfError && (
-                <p role="alert" className="mt-2 text-danger">
-                  {pdfError}
-                </p>
-              )}
-            </div>
-          )}
-          <div className="flex flex-1 flex-col">
-            {!source && !file && (
-              <div className="flex flex-1 flex-col items-center justify-center px-6 pt-10 pb-4 text-center">
-                <MarkUpload className="size-6 text-muted" />
-                <p className="mt-4 text-sm text-fg">Drop a file or paste text</p>
-                <p className="mt-1 text-[12px] text-faint">
-                  text 2 MB · images/PDF 10 MB · OCR runs on this device
-                </p>
-                <button
-                  type="button"
-                  onClick={() => picker.current?.click()}
-                  className="mt-5 rounded-lg border border-line/70 px-3 py-1.5 text-sm text-fg transition-colors hover:border-muted hover:bg-raised/40"
-                >
-                  Browse files
-                </button>
-              </div>
-            )}
-            <textarea
-              value={source}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (!value) {
-                  clearSource();
-                  return;
-                }
-                resetAnalysis();
-                setSource(value);
-                setFile(null);
-                setLogged(false);
-                setHistoryNote("");
-                setFileError("");
-              }}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing &&
-                  (source.trim() || file)
-                ) {
-                  e.preventDefault();
-                  if (!analyzing) void runAnalysis();
-                }
-              }}
-              aria-label="Source text"
-              placeholder={
-                source ? "" : file ? "Press Enter or click Anonymize to analyze this file." : "Or paste text, then press Enter…"
-              }
-              className={`resize-none bg-transparent px-6 text-left text-sm leading-relaxed text-fg outline-none placeholder:text-center placeholder:text-faint ${
-                source || file ? "min-h-64 flex-1 pb-6" : "min-h-16 pb-8"
-              }`}
-            />
-          </div>
-          {(source || file) && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 px-6 py-3">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-faint">
-                <kbd className="rounded bg-raised/80 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                  Enter
-                </kbd>
-                <span>anonymize</span>
-                <span className="text-faint/50">·</span>
-                <kbd className="rounded bg-raised/80 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                  Shift
-                </kbd>
-                <span>+</span>
-                <kbd className="rounded bg-raised/80 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                  Enter
-                </kbd>
-                <span>new line</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {analyzing && (
-                  <button
-                    type="button"
-                    onClick={cancelAnalysis}
-                    className="inline-flex items-center gap-1 rounded-full border border-line/70 px-3 py-1.5 text-xs text-muted transition-colors hover:border-muted hover:text-fg"
-                  >
-                    <X className="size-3.5" />
-                    Cancel
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void runAnalysis()}
-                  disabled={analyzing || (!source.trim() && !file)}
-                  aria-keyshortcuts="Enter"
-                  className="inline-flex items-center gap-2 rounded-full bg-fg px-4 py-2 text-sm font-semibold text-ink transition-opacity disabled:opacity-50"
-                >
-                  {analyzing ? (
-                    <>
-                      <Loader2 className="size-4 animate-spin" />
-                      Anonymizing…
-                    </>
-                  ) : (
-                    <>
-                      {activeRun ? "Re-anonymize" : "Anonymize"}
-                      <CornerDownLeft className="size-4" aria-hidden />
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-          {dragOver && (
-            <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-xl bg-bg/85 text-sm text-fg">
-              Drop to load the file
-            </div>
-          )}
-        </section>
+          : undefined,
+      document: documentRun
+        ? {
+            pageCount: documentRun.analysis.pageCount,
+            kind: documentRun.analysis.sourceKind,
+          }
+        : undefined,
+    });
+    const filename = auditReportFilename(fileName || "Pasted text");
+    downloadBlob(
+      new Blob([formatAuditReport(report, "markdown")], {
+        type: "text/markdown;charset=utf-8",
+      }),
+      filename,
+    );
+  }
 
-        <section className="flex flex-col lg:min-h-0">
-          <div className="flex items-center justify-between gap-3 px-6 py-3 text-xs tracking-wide text-faint uppercase">
-            <span className="flex items-center gap-2">
-              Anonymized copy
-              {activeRun && (
-                <ServicePill
-                  state={service}
-                  model={activeRun.ner?.model}
-                  scanning={analyzing}
-                />
+  const showProgress = analyzing;
+  const activeProgress = progress ?? { step: "detecting" as const };
+  const downloadLabel = documentRun
+    ? documentRun.analysis.sourceKind === "pdf"
+      ? "Download PDF"
+      : "Download PNG"
+    : "Download .txt";
+
+  return (
+    <div
+      className="relative flex h-full min-h-0 flex-col"
+      onDragEnter={(event) => {
+        if (event.dataTransfer.types.includes("Files")) {
+          event.preventDefault();
+          setDragOver(true);
+        }
+      }}
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDragOver(false);
+        }
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragOver(false);
+        const dropped = event.dataTransfer.files?.[0];
+        if (dropped) onFile(dropped);
+      }}
+    >
+      <input
+        ref={picker}
+        type="file"
+        accept={ACCEPT}
+        className="hidden"
+        aria-label="Upload a file to anonymize"
+        onChange={(event) => {
+          const picked = event.target.files?.[0];
+          if (picked) onFile(picked);
+          event.target.value = "";
+        }}
+      />
+
+      {showProgress ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 py-10">
+          <ProgressCard
+            title={fileName || (file ? file.name : "Pasted text")}
+            subtitle={
+              file
+                ? `${formatSize(fileSize || file.size)} · stays on this device`
+                : "Pasted text · stays on this device"
+            }
+            step={activeProgress.step}
+            detail={activeProgress.detail}
+            percent={activeProgress.percent}
+            readHint={!file ? "Text ready" : isOcrFile(file) ? "Extract text and layout" : "Read file"}
+            onCancel={() => cancelPending()}
+          />
+        </div>
+      ) : activeRun ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line/60 px-4 py-2.5 md:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <Tooltip label="Start over">
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  aria-label="Start over"
+                  className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg"
+                >
+                  <ArrowLeft className="size-4" aria-hidden />
+                </button>
+              </Tooltip>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-sm text-fg">
+                    {fileName || "Pasted text"}
+                  </span>
+                  <span className="inline-flex size-4.5 shrink-0 items-center justify-center rounded-full bg-lime/10" title="On-device">
+                    <ShieldCheck className="size-3 text-lime" aria-hidden />
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-[11px] text-faint">
+                  {documentRun
+                    ? `${documentRun.analysis.pageCount} ${
+                        documentRun.analysis.pageCount === 1 ? "page" : "pages"
+                      } · `
+                    : ""}
+                  {hiddenCount} hidden · {keptCount} kept
+                  {faceCount > 0
+                    ? ` · ${faceCount} ${faceCount === 1 ? "face" : "faces"} covered`
+                    : ""}
+                  {residual.length > 0 && (
+                    <>
+                      {" · "}
+                      <span className="text-amber-400">
+                        {residual.length} to double-check
+                      </span>
+                    </>
+                  )}
+                  {fileSize > 0 ? ` · ${formatSize(fileSize)}` : ""}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeToken && activeLabel && (
+                <button
+                  type="button"
+                  onClick={() => setActiveToken(null)}
+                  title="Clear selection"
+                  className="inline-flex max-w-[11rem] items-center gap-1.5 rounded-full bg-raised/70 px-2.5 py-1.5 text-[11px] text-muted transition-colors hover:text-fg"
+                >
+                  <span className="truncate font-mono text-lime">{activeLabel}</span>
+                  <X className="size-3 shrink-0" aria-hidden />
+                </button>
               )}
-            </span>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void copyText()}
-                disabled={!activeRun || analyzing || rendering}
-                className="text-muted normal-case hover:text-fg disabled:opacity-40"
-              >
-                {copied ? "Copied" : "Copy"}
-              </button>
+              <Tooltip label="Copy anonymized text">
+                <button
+                  type="button"
+                  onClick={() => void copyText()}
+                  disabled={!reviewedText || busy}
+                  aria-label="Copy anonymized text"
+                  className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
+                >
+                  {copied ? (
+                    <Check className="size-4 text-lime" aria-hidden />
+                  ) : (
+                    <Copy className="size-4" aria-hidden />
+                  )}
+                </button>
+              </Tooltip>
+              <Tooltip label="Download review report">
+                <button
+                  type="button"
+                  onClick={downloadReviewReport}
+                  disabled={!activeRun || busy}
+                  aria-label="Download review report"
+                  className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
+                >
+                  <FileDown className="size-4" aria-hidden />
+                </button>
+              </Tooltip>
+              <Tooltip label={logged ? "Saved to History" : "Save to History"}>
+                <button
+                  type="button"
+                  onClick={() => void commit()}
+                  disabled={!activeRun || busy}
+                  aria-label="Save to History"
+                  className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-40"
+                >
+                  {saving ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : logged ? (
+                    <Check className="size-4 text-lime" aria-hidden />
+                  ) : (
+                    <History className="size-4" aria-hidden />
+                  )}
+                </button>
+              </Tooltip>
               <button
                 type="button"
                 onClick={() => void download()}
-                disabled={!activeRun || analyzing || rendering}
-                className="text-muted normal-case hover:text-fg disabled:opacity-40"
+                disabled={!activeRun || busy}
+                className="inline-flex items-center gap-2 rounded-full bg-fg px-4 py-2 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-40"
               >
-                {rendering ? "Rendering…" : "Download"}
+                {rendering ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Download className="size-4" aria-hidden />
+                )}
+                {rendering ? "Rendering…" : downloadLabel}
               </button>
             </div>
-          </div>
+          </header>
 
-          {activeRun && (
-            <div className="space-y-2 px-6 pb-3 text-[11px] text-faint">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block size-1.5 rounded-full bg-lime" />
-                  Rules
-                </span>
-                <span aria-hidden className="text-faint/50">
-                  →
-                </span>
-                {analyzing ? (
-                  <span className="inline-flex items-center gap-1.5 text-lime">
-                    <span className="inline-block size-1.5 animate-pulse rounded-full bg-lime" />
-                    Scanning {groqReady ? "local model + Groq" : "local model"}…
-                  </span>
-                ) : activeRun.phase === "cancelled" ? (
-                  <span className="text-amber-400">
-                    Model scan cancelled — showing rules-only result
-                  </span>
-                ) : activeRun.ner && !activeRun.ner.online ? (
-                  <span className="text-amber-400">
-                    Local model offline — showing rules-only result
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-fg">
-                    <span className="inline-block size-1.5 rounded-full bg-lime" />
-                    Model complete
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <span>
-                  <span className="text-fg">{modelHits.length}</span> model{" "}
-                  {modelHits.length === 1 ? "span" : "spans"}
-                </span>
-                <span>
-                  <span className="text-fg">{activeHits.length}</span> of {localHits.length} hidden
-                </span>
-                {totalMs > 0 && <span>{Math.round(totalMs)} ms detection</span>}
-                {activeRun.ner?.device &&
-                  activeRun.ner.device !== "unknown" &&
-                  activeRun.ner.device !== "none" && <span>{activeRun.ner.device}</span>}
-                {settingsChanged && (
-                  <span className="text-amber-400">
-                    Threshold changed — press Enter to re-run
-                  </span>
-                )}
-                <label className="ml-auto flex items-center gap-2 normal-case">
-                  <span>threshold</span>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={0.95}
-                    step={0.05}
-                    value={threshold}
-                    disabled={analyzing}
-                    onChange={(e) => setThreshold(Number(e.target.value))}
-                    className="w-24 accent-lime"
-                    aria-label="Detection confidence threshold"
-                  />
-                  <span className="w-8 tabular-nums text-fg">{threshold.toFixed(2)}</span>
-                </label>
-              </div>
+          {exportProgress && (
+            <div
+              role="status"
+              className="flex items-center gap-2 border-b border-line/60 bg-raised/40 px-4 py-2 text-[12px] text-muted md:px-6"
+            >
+              <Loader2 className="size-3.5 animate-spin text-lime" aria-hidden />
+              {exportProgress}
+            </div>
+          )}
+          {historyNote && (
+            <div
+              role="status"
+              className={`border-b border-line/60 px-4 py-2 text-[12px] md:px-6 ${
+                historyNote.tone === "ok" ? "text-lime" : "text-danger"
+              }`}
+            >
+              {historyNote.text}
             </div>
           )}
 
-          {activeRun && localHits.length > 0 && (
-            <div className="mx-6 mb-3 space-y-1.5">
-              <ul
-                aria-label="Detected values"
-                className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto"
-              >
-                {localHits.map((hit) => {
-                  const on = !disabled.includes(hit.token);
-                  return (
-                    <li key={hit.token}>
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        disabled={analyzing}
-                        onClick={() => toggleHit(hit.token)}
-                        title={
-                          analyzing
-                            ? "Wait for the model scan to finish before toggling values"
-                            : `${hit.kind} · ${hit.token}${
-                                hit.score != null ? ` · score ${hit.score.toFixed(2)}` : ""
-                              } · click to ${on ? "keep in clear" : "hide"}`
-                        }
-                        className={`flex max-w-full items-center gap-1.5 rounded-full px-2 py-1 text-[11px] transition-colors disabled:cursor-progress disabled:opacity-60 ${
-                          on
-                            ? "bg-lime/15 text-lime ring-1 ring-lime/30"
-                            : "bg-raised/70 text-faint"
-                        }`}
-                      >
-                        <span
-                          aria-hidden
-                          className={`inline-block size-1.5 rounded-full ${
-                            on ? "bg-lime" : "bg-faint"
-                          }`}
-                        />
-                        <span className="text-faint">{hit.kind}</span>
-                        <span className={`max-w-40 truncate ${on ? "text-fg" : "line-through"}`}>
-                          {hit.value}
-                        </span>
-                        {hit.score != null && (
-                          <span className={hit.score >= 0.9 ? "text-lime" : "text-muted"}>
-                            {hit.score.toFixed(2)}
-                          </span>
-                        )}
-                        {hit.source === "model" && <span className="text-faint">model</span>}
-                        {hit.source === "groq" && <span className="text-faint">groq</span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="flex items-center gap-2 text-[10px] text-faint">
-                <button
-                  type="button"
-                  onClick={() => setAllHidden(true)}
-                  disabled={analyzing || disabled.length === 0}
-                  className="hover:text-fg disabled:opacity-40"
-                >
-                  Hide all
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAllHidden(false)}
-                  disabled={analyzing || disabled.length === localHits.length}
-                  className="hover:text-fg disabled:opacity-40"
-                >
-                  Show all
-                </button>
-                <span className="ms-auto">Click a value to toggle whether it is replaced</span>
-              </div>
-            </div>
-          )}
-
-          <div className="flex min-h-0 flex-1 flex-col">
-            {isImageDocument && documentRun && file && documentRun.analysis.pages[0] ? (
-              <ImageReview
-                file={file}
-                page={documentRun.analysis.pages[0]}
-                entities={selectedEntities}
-                disabled={disabled}
-                busy={analyzing || rendering || saving}
-                onAddManual={addManualBox}
-                onRemoveManual={removeManualBox}
-              />
-            ) : (
-              <>
-                <pre className="min-h-64 flex-1 overflow-auto px-6 pb-6 font-sans text-sm leading-relaxed whitespace-pre-wrap text-fg">
-                  {activeRun ? (
-                    <Preview
-                      text={reviewedText}
-                      hits={activeHits}
-                      showOriginals={showOriginals}
-                    />
-                  ) : (
-                    <span className="text-faint">
-                      {source.trim()
-                        ? "Press Enter or click Anonymize to detect names, IDs, and money."
-                        : file
-                          ? "Press Enter or click Anonymize to analyze this file."
-                          : "The anonymized copy appears here."}
-                    </span>
-                  )}
-                </pre>
-                {activeRun && localHits.length > 0 && (
-                  <div className="px-6 pb-4">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_390px] lg:overflow-hidden">
+            <motion.section
+              initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="flex min-h-[58vh] flex-col border-b border-line/60 lg:min-h-0 lg:border-r lg:border-b-0"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 md:px-6">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    role="group"
+                    aria-label="Preview mode"
+                    className="inline-flex rounded-full bg-raised/60 p-0.5 text-[11px]"
+                  >
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={showOriginals}
-                      onClick={() => setShowOriginals((v) => !v)}
-                      className="inline-flex items-center gap-2 rounded-full border border-line/70 px-3 py-1 text-[12px] text-muted transition-colors hover:border-muted hover:text-fg"
+                      onClick={() => setShowOriginal(false)}
+                      aria-pressed={!showOriginal}
+                      className={cn(
+                        "rounded-full px-3 py-1 transition-colors",
+                        !showOriginal ? "bg-fg/90 text-ink" : "text-muted hover:text-fg",
+                      )}
                     >
-                      <span
-                        className={`inline-block size-2 rounded-full ${showOriginals ? "bg-lime" : "bg-faint"}`}
-                      />
-                      {showOriginals ? "Showing originals" : "Show originals"}
+                      Anonymized
                     </button>
-                    <span className="ml-2 text-[11px] text-faint">
-                      green spans are the values the token replaced
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowOriginal(true)}
+                      aria-pressed={showOriginal}
+                      className={cn(
+                        "rounded-full px-3 py-1 transition-colors",
+                        showOriginal ? "bg-fg/90 text-ink" : "text-muted hover:text-fg",
+                      )}
+                    >
+                      Original
+                    </button>
+                  </div>
+                  {isPdfDocument && (
+                    <div
+                      role="group"
+                      aria-label="PDF view"
+                      className="inline-flex rounded-full bg-raised/60 p-0.5 text-[11px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPdfView("visual")}
+                        aria-pressed={pdfView === "visual"}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition-colors",
+                          pdfView === "visual" ? "bg-fg/90 text-ink" : "text-muted hover:text-fg",
+                        )}
+                      >
+                        <FileText className="size-3" aria-hidden />
+                        Pages
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPdfView("text")}
+                        aria-pressed={pdfView === "text"}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition-colors",
+                          pdfView === "text" ? "bg-fg/90 text-ink" : "text-muted hover:text-fg",
+                        )}
+                      >
+                        <Type className="size-3" aria-hidden />
+                        Text
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex min-h-0 flex-1 flex-col">
+                {isImageDocument && documentRun && file && documentRun.analysis.pages[0] ? (
+                  <ImageReview
+                    file={file}
+                    page={documentRun.analysis.pages[0]}
+                    entities={selectedEntities}
+                    disabled={disabled}
+                    showOriginal={showOriginal}
+                    busy={busy}
+                    onAddManual={addManualBox}
+                    onRemoveManual={removeManualBox}
+                  />
+                ) : isPdfDocument && file && documentRun && pdfView === "visual" ? (
+                  <PdfReview
+                    file={file}
+                    pages={documentRun.analysis.pages}
+                    entities={selectedEntities}
+                    disabled={disabled}
+                    activeToken={activeToken}
+                    showOriginal={showOriginal}
+                  />
+                ) : (
+                  <pre className="nice-scroll min-h-64 flex-1 overflow-auto px-4 pb-6 font-sans text-sm leading-relaxed whitespace-pre-wrap text-fg md:px-6">
+                    <PreviewText
+                      maskedText={result?.text ?? ""}
+                      hits={localHits}
+                      decisions={decisions}
+                      showOriginal={showOriginal}
+                    />
+                  </pre>
+                )}
+              </div>
+            </motion.section>
+
+            <motion.aside
+              initial={reduceMotion ? false : { opacity: 0, x: 24 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.32, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
+              className="flex min-h-0 flex-col lg:overflow-hidden"
+            >
+              <div
+                role="tablist"
+                aria-label="Review panel"
+                className="flex items-center gap-1 border-b border-line/60 px-4 pt-2 md:px-5"
+              >
+                {(["review", "terms"] as const).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === id}
+                    onClick={() => setTab(id)}
+                    className={cn(
+                      "border-b-2 px-2.5 pb-2.5 pt-1.5 text-[12px] font-bold transition-colors",
+                      tab === id
+                        ? "border-lime text-fg"
+                        : "border-transparent text-muted hover:text-fg",
+                    )}
+                  >
+                    {id === "review" ? "Review" : "Rules"}
+                  </button>
+                ))}
+              </div>
+
+              {tab === "review" ? (
+                <EntityPanel
+                  entities={reviewEntities}
+                  decisions={decisions}
+                  activeToken={activeToken}
+                  residual={residual}
+                  busy={busy}
+                  onSelect={(token) =>
+                    setActiveToken((current) => (current === token ? null : token))
+                  }
+                  onToggle={toggleEntity}
+                  onRename={renameEntity}
+                  onReclassify={reclassifyEntity}
+                  onToggleCategory={toggleCategory}
+                  onReset={resetReview}
+                />
+              ) : (
+                <TermsPanel
+                  glossary={glossary}
+                  suppressed={suppressed}
+                  busy={busy}
+                  onAddTerm={(term, kind) =>
+                    useVault.getState().addGlossaryTerm(term, kind)
+                  }
+                  onRemoveTerm={(id) => useVault.getState().removeGlossaryTerm(id)}
+                  onRestore={(value) => useVault.getState().unsuppressValue(value)}
+                  onClearSuppressed={() => useVault.getState().clearSuppressed()}
+                  onRedetect={activeRun ? () => void redetect() : undefined}
+                />
+              )}
+
+              <div className="border-t border-line/60">
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceAdvancedOpen((value) => !value)}
+                  aria-expanded={workspaceAdvancedOpen}
+                  className="flex w-full items-center gap-2 px-4 py-3 text-left text-[12px] text-muted transition-colors hover:text-fg md:px-5"
+                >
+                  <SlidersHorizontal className="size-3.5" aria-hidden />
+                  Detection
+                  {settingsChanged && <span className="size-1.5 rounded-full bg-lime" title="Settings changed — re-detect" />}
+                  <ChevronDown
+                    className={`ms-auto size-3.5 transition-transform ${workspaceAdvancedOpen ? "rotate-180" : ""}`}
+                    aria-hidden
+                  />
+                </button>
+                {workspaceAdvancedOpen && (
+                  <div className="space-y-4 border-t border-line/60 px-4 py-4 md:px-5">
+                    <div className="flex items-center gap-2 text-[11px] text-muted">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          service === "online" ? "bg-lime" : service === "offline" ? "bg-faint" : "bg-faint animate-pulse",
+                        )}
+                      />
+                      {documentRun
+                        ? "Pages read on this device"
+                        : activeRun.ner?.online
+                          ? `Local model · ${activeRun.ner.model}`
+                          : "Rules only · local model offline"}
+                      {totalMs > 0 && <span className="text-faint">· {Math.round(totalMs)} ms</span>}
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] text-muted">Strict mode</span>
+                        <Tooltip label="Also masks capitalised single words when the model is offline">
+                          <Switch checked={strict} onCheckedChange={setStrict} label="Strict mode" />
+                        </Tooltip>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] text-muted">Confidence</span>
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="range"
+                            min={0.1}
+                            max={0.95}
+                            step={0.05}
+                            value={threshold}
+                            onChange={(event) => setThreshold(Number(event.target.value))}
+                            className="w-24 accent-lime"
+                            aria-label="Detection confidence threshold"
+                          />
+                          <span className="w-8 text-right tabular-nums text-[11px] text-fg">
+                            {threshold.toFixed(2)}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {settingsChanged && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-raised/70 px-3 py-2">
+                        <span className="text-[11px] text-muted">Settings changed</span>
+                        <button
+                          type="button"
+                          onClick={() => void redetect()}
+                          className="rounded-full bg-fg px-3 py-1 text-[11px] font-semibold text-ink transition-opacity hover:opacity-90"
+                        >
+                          Re-detect
+                        </button>
+                      </div>
+                    )}
+
+                    <GroqPanel
+                      open={groqOpen}
+                      onToggleOpen={() => setGroqOpen((value) => !value)}
+                      models={groqModels}
+                      fetching={groqFetching}
+                      error={groqError}
+                      onFetchModels={() => void fetchGroqModels()}
+                    />
+
+                    {file && isPdfApiFile(file) && (
+                      <PdfApiSection
+                        onRun={() => void runPdfAnonymization()}
+                        busy={pdfBusy}
+                        result={pdfResult}
+                        error={pdfError}
+                        safeLabel={downloadLabel}
+                        onDownload={downloadPdf}
+                      />
+                    )}
                   </div>
                 )}
-              </>
+              </div>
+            </motion.aside>
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-10 md:px-8">
+          <div className="w-full max-w-xl">
+            <h1 className="text-center text-2xl font-medium tracking-tight text-fg md:text-3xl">
+              Clean it before it leaves.
+            </h1>
+            <p className="mx-auto mt-2 max-w-md text-center text-[13px] leading-relaxed text-muted">
+              Paste text or drop a file — names, numbers and addresses are replaced locally.
+            </p>
+
+            <div
+              className={`mt-6 rounded-2xl border bg-surface/70 p-2 shadow-[0_28px_90px_-52px_rgba(0,0,0,0.95)] transition-colors ${
+                dragOver ? "border-lime/50" : "border-line/80"
+              }`}
+            >
+              {file && (
+                <div className="mx-2 mt-1 mb-1 flex items-center gap-2 rounded-xl bg-raised/70 px-3 py-2 text-[12px]">
+                  <FileText className="size-4 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate text-fg">{fileName || file.name}</span>
+                  <span className="shrink-0 text-faint">
+                    {formatSize(fileSize || file.size)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={removeAttachedFile}
+                    aria-label="Remove file"
+                    className="flex size-5 items-center justify-center rounded-full text-faint transition-colors hover:bg-bg hover:text-fg"
+                  >
+                    <X className="size-3" aria-hidden />
+                  </button>
+                </div>
+              )}
+              <textarea
+                value={source}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (file && value) removeAttachedFile();
+                  setSource(value);
+                  setFileError("");
+                  setRun(null);
+                  setDecisions({});
+                  setLogged(false);
+                  setHistoryNote(null);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing &&
+                    (source.trim() || file)
+                  ) {
+                    event.preventDefault();
+                    submitComposer();
+                  }
+                }}
+                aria-label="Text to anonymize"
+                placeholder={
+                  file
+                    ? "Or paste text to replace this file…"
+                    : "Paste text to anonymize…"
+                }
+                rows={file ? 2 : 4}
+                className="w-full resize-none bg-transparent px-4 pt-3 pb-2 text-left text-sm leading-relaxed text-fg outline-none placeholder:text-faint"
+              />
+              <div className="flex items-center gap-0.5 px-2 pt-1 pb-1">
+                <Tooltip label="Attach a file" side="top">
+                  <button
+                    type="button"
+                    onClick={() => picker.current?.click()}
+                    aria-label="Attach a file"
+                    className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised/70 hover:text-fg"
+                  >
+                    <Paperclip className="size-4" aria-hidden />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Load a sample" side="top">
+                  <button
+                    type="button"
+                    onClick={loadSample}
+                    aria-label="Load a sample"
+                    className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised/70 hover:text-fg"
+                  >
+                    <Sparkles className="size-4" aria-hidden />
+                  </button>
+                </Tooltip>
+
+                <div className="ml-auto flex items-center gap-1.5">
+                  <Popover open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                    <PopoverTrigger
+                      className="relative flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised/70 hover:text-fg data-[open=true]:bg-raised/70 data-[open=true]:text-fg"
+                      ariaLabel="Detection options"
+                    >
+                      <SlidersHorizontal className="size-4" aria-hidden />
+                      {groqReady && (
+                        <span
+                          className="absolute top-1 right-1 size-1.5 rounded-full bg-lime"
+                          title="Groq detector enabled"
+                        />
+                      )}
+                    </PopoverTrigger>
+                    <PopoverPortal>
+                      <PopoverPositioner side="top" align="end">
+                        <PopoverPopup className="w-72 p-3" role="dialog" aria-label="Detection options">
+                          <div className="flex items-center gap-2 text-[11px] text-faint">
+                            <span
+                              aria-hidden
+                              className={cn(
+                                "size-1.5 rounded-full",
+                                service === "online"
+                                  ? "bg-lime"
+                                  : service === "offline"
+                                    ? "bg-faint"
+                                    : "bg-faint animate-pulse",
+                              )}
+                            />
+                            {service === "online"
+                              ? "Local model online"
+                              : service === "offline"
+                                ? "Local model offline — rules still run"
+                                : "Checking local model…"}
+                          </div>
+
+                          <div className="mt-3 space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-[12px] text-muted">Strict mode</span>
+                              <Tooltip label="Also masks capitalised single words when offline">
+                                <Switch checked={strict} onCheckedChange={setStrict} label="Strict mode" />
+                              </Tooltip>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-[12px] text-muted">Confidence</span>
+                              <span className="flex items-center gap-2">
+                                <input
+                                  type="range"
+                                  min={0.1}
+                                  max={0.95}
+                                  step={0.05}
+                                  value={threshold}
+                                  onChange={(event) => setThreshold(Number(event.target.value))}
+                                  className="w-24 accent-lime"
+                                  aria-label="Detection confidence threshold"
+                                />
+                                <span className="w-8 text-right tabular-nums text-[11px] text-fg">
+                                  {threshold.toFixed(2)}
+                                </span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 border-t border-line/60 pt-2">
+                            <GroqPanel
+                              open={groqOpen}
+                              onToggleOpen={() => setGroqOpen((value) => !value)}
+                              models={groqModels}
+                              fetching={groqFetching}
+                              error={groqError}
+                              onFetchModels={() => void fetchGroqModels()}
+                            />
+                          </div>
+                        </PopoverPopup>
+                      </PopoverPositioner>
+                    </PopoverPortal>
+                  </Popover>
+                  <button
+                    type="button"
+                    onClick={submitComposer}
+                    disabled={!source.trim() && !file}
+                    aria-keyshortcuts="Enter"
+                    className="inline-flex items-center gap-2 rounded-full bg-fg px-4 py-2 text-[13px] font-semibold text-ink transition-opacity hover:opacity-90 disabled:opacity-40"
+                  >
+                    {file ? "Anonymize file" : "Anonymize"}
+                    <CornerDownLeft className="size-4" aria-hidden />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {fileError && (
+              <p
+                role="alert"
+                className="mx-auto mt-3 flex max-w-md items-center gap-2 rounded-xl bg-danger/10 px-3 py-2 text-[12px] text-danger"
+              >
+                <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+                {fileError}
+              </p>
             )}
           </div>
-        </section>
-      </div>
+        </div>
+      )}
+
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl border border-lime/40 bg-bg/90 text-sm text-fg backdrop-blur-sm">
+          <div className="flex items-center gap-2">
+            <Upload className="size-4 text-lime" aria-hidden />
+            Drop to anonymize
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-/** Detection backend badge: which model answered, or that the regex fallback is in use. */
-function ServicePill({
-  state,
-  model,
-  scanning,
+/** Optional Python face-blur export. Kept separate from the in-browser redaction. */
+function PdfApiSection({
+  onRun,
+  busy,
+  result,
+  error,
+  safeLabel,
+  onDownload,
 }: {
-  state: "checking" | "online" | "offline";
-  model?: string;
-  scanning: boolean;
+  onRun: () => void;
+  busy: boolean;
+  result: PdfAnonymizationResult | null;
+  error: string;
+  safeLabel: string;
+  onDownload: () => void;
 }) {
-  const label = scanning
-    ? "scanning model"
-    : state === "checking"
-      ? "checking model"
-      : state === "online"
-        ? (model ?? "model").replace(/\b(?:nemo|kryptos)-moroccan:/g, "")
-        : "regex fallback";
-  const dot = scanning
-    ? "bg-lime"
-    : state === "online"
-      ? "bg-lime"
-      : state === "offline"
-        ? "bg-amber-400"
-        : "bg-faint";
+  const visibleWarnings = result
+    ? result.summary.warnings.filter(
+        (warning) =>
+          !warning.includes("raw OCR text") && !warning.includes("not anonymised"),
+      )
+    : [];
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 normal-case tracking-normal">
-      <span
-        className={`inline-block size-1.5 shrink-0 rounded-full ${dot} ${scanning ? "animate-pulse" : ""}`}
-      />
-      <span className="max-w-[16rem] truncate text-[10px] text-faint" title={label}>
-        {label}
-      </span>
-    </span>
+    <div className="space-y-2.5 rounded-lg border border-line/70 bg-surface/50 p-3">
+      <div className="flex items-center gap-2">
+        <ScanFace className="size-3.5 shrink-0 text-muted" aria-hidden />
+        <span className="text-[12px] font-bold text-fg">Face-blurred PDF</span>
+        <span className="truncate text-[10px] text-faint">optional · local service</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onRun}
+          disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-full bg-raised px-3 py-1.5 text-[11px] text-fg transition-colors hover:bg-line/60 disabled:opacity-40"
+        >
+          {busy && <Loader2 className="size-3 animate-spin" aria-hidden />}
+          {busy ? "Working…" : result ? "Regenerate" : "Blur faces"}
+        </button>
+        {result && (
+          <button
+            type="button"
+            onClick={onDownload}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line/70 px-3 py-1.5 text-[11px] text-fg transition-colors hover:border-muted"
+          >
+            <Download className="size-3" aria-hidden />
+            Download
+          </button>
+        )}
+      </div>
+      {result && (
+        <p role="status" className="text-[11px] leading-relaxed text-muted">
+          {result.summary.pages} {result.summary.pages === 1 ? "page" : "pages"} ·{" "}
+          {result.summary.faces} {result.summary.faces === 1 ? "face" : "faces"} blurred · status{" "}
+          {result.summary.status}
+        </p>
+      )}
+      {result && result.summary.status !== "success" && (
+        <p className="text-[11px] text-danger">
+          {result.summary.faces === 0
+            ? "No face was blurred — check the PDF before sharing it."
+            : "Some quality checks did not complete."}
+        </p>
+      )}
+      {visibleWarnings.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-danger">
+          {visibleWarnings.map((warning, index) => (
+            <li key={`${warning}-${index}`}>{warning}</li>
+          ))}
+        </ul>
+      )}
+      {result && !result.summary.textAnonymized && (
+        <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-faint">
+          <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
+          Text layer is raw OCR, not anonymised — use {safeLabel} for the safe copy.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-[11px] text-danger">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
-/** Token view or restored view, with every replacement marked green. */
-function Preview({
-  text,
+/** Text preview with redacted replacements highlighted in green. */
+function PreviewText({
+  maskedText,
   hits,
-  showOriginals,
+  decisions,
+  showOriginal,
 }: {
-  text: string;
+  maskedText: string;
   hits: Hit[];
-  showOriginals: boolean;
+  decisions: DecisionMap;
+  showOriginal: boolean;
 }) {
-  const shownText = showOriginals ? restore(text, hits) : text;
-  const parts = segments(shownText, hits, showOriginals ? "values" : "tokens");
+  if (!maskedText) {
+    return <span className="text-faint">No text was recognized in this document.</span>;
+  }
+  const parts = previewSegments(maskedText, hits, decisions, showOriginal);
   return (
     <>
       {parts.map((part, index) =>
-        part.hit ? (
+        part.hit && part.redacted ? (
           <mark
-            key={`${part.hit.token}-${index}`}
+            key={index}
             className="rounded bg-lime/15 px-0.5 text-lime ring-1 ring-lime/30"
             title={`${part.hit.kind} · ${part.hit.token}`}
           >

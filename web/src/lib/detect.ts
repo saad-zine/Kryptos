@@ -11,7 +11,10 @@ import {
   type Hit,
   type NerSpan,
 } from "@/lib/anonymize";
+import { suppressedValues } from "@/lib/feedback";
+import { glossarySpans } from "@/lib/glossary";
 import { relayGroqDetect } from "@/lib/relay";
+import { useVault } from "@/lib/store";
 
 export const DETECT_URL =
   (import.meta.env?.VITE_KRYPTO_DETECT_URL as string | undefined) ??
@@ -263,13 +266,32 @@ export async function detectPii(
       online: false,
     };
   }
-  const entities = [...(groq?.entities ?? []), ...(local?.entities ?? [])];
+  const glossary: NerEntity[] = glossarySpans(text, useVault.getState().glossary).map(
+    (span) => ({
+      label: span.kind,
+      kind: span.kind,
+      start: span.start,
+      end: span.end,
+      text: text.slice(span.start, span.end),
+      score: 1,
+      source: "glossary",
+    }),
+  );
+  const entities = [
+    ...glossary,
+    ...(groq?.entities ?? []),
+    ...(local?.entities ?? []),
+  ];
   const modelParts = [groq?.model, local?.model].filter((m): m is string => Boolean(m));
   return {
     entities,
     local,
     groq,
-    model: modelParts.length ? modelParts.join(" + ") : "regex fallback",
+    model: modelParts.length
+      ? modelParts.join(" + ")
+      : glossary.length > 0
+        ? "regex + glossary"
+        : "regex fallback",
     device: groq ? "groq" : local?.device ?? "unknown",
     ms: Math.round(performance.now() - started),
     online: Boolean(local || groq),
@@ -293,7 +315,13 @@ export async function detectAndMask(
     threshold: options.threshold,
     groq: options.groq,
   });
-  const result = anonymize(source, prior, options.strict, bundle.entities);
+  const result = anonymize(
+    source,
+    prior,
+    options.strict,
+    bundle.entities,
+    suppressedValues(useVault.getState().suppressed),
+  );
   return {
     text: result.text,
     hits: result.hits.filter((hit) => result.text.includes(hit.token)),
