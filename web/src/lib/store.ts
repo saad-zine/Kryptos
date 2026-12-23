@@ -132,8 +132,6 @@ type State = {
   messagesRouted: number;
   activity: Activity[];
   ledger: Hit[];
-  fullAccessModalOpen: boolean;
-  setFullAccessModalOpen: (open: boolean) => void;
   /** Local custom terms that are always masked before the model runs. */
   glossary: GlossaryEntry[];
   /** Values the reviewer kept in clear; suppressed on future local scans. */
@@ -233,8 +231,6 @@ export const useVault = create<State>()(
       messagesRouted: 0,
       activity: [],
       ledger: [],
-      fullAccessModalOpen: false,
-      setFullAccessModalOpen: (fullAccessModalOpen) => set({ fullAccessModalOpen }),
       glossary: [],
       suppressed: [],
       saveKey: (settings) => {

@@ -1,34 +1,25 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  LayoutSidebarInsetIcon,
-  MarkAccount,
   MarkBlur,
   MarkBoard,
-  MarkHistory,
-  MarkHome,
   MarkIncognito,
   MarkKey,
-  MarkMoney,
-  MarkNotes,
   MarkPencil,
   MarkPlus,
-  MarkSearch,
   MarkTrash,
 } from "@/components/marks";
+import { EnterpriseDialog } from "@/components/enterprise-dialog";
+import { ThemeToggleButton } from "@/components/theme-switch";
 import { NAV_META, orderedNav, type NavKey } from "@/lib/nav";
 import { useVault } from "@/lib/store";
-import { ThemeSwitch, ThemeToggleButton } from "@/components/theme-switch";
-import { FullAccessModal } from "@/components/full-access-modal";
 
 const NAV_ICONS: Record<NavKey, typeof MarkBoard> = {
   dashboard: MarkBoard,
   anonymize: MarkIncognito,
-  history: MarkHistory,
   blur: MarkBlur,
-  docs: MarkNotes,
-  settings: MarkKey,
 };
 
 const SIDEBAR_MIN = 200;
@@ -90,26 +81,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const newThread = useVault((s) => s.newThread);
   const clearThreads = useVault((s) => s.clearThreads);
   const selectThread = useVault((s) => s.selectThread);
-  const navOrder = useVault((s) => s.navOrder);
-  const setNavOrder = useVault((s) => s.setNavOrder);
-  const setFullAccessModalOpen = useVault((s) => s.setFullAccessModalOpen);
   const navigate = useNavigate();
 
-  function moveNav(index: number, direction: -1 | 1) {
-    const target = index + direction;
-    if (target < 0 || target >= nav.length) return;
-    const next = [...nav];
-    [next[index], next[target]] = [next[target], next[index]];
-    setNavOrder(next);
-  }
   const [query, setQuery] = useState("");
-  const [customizing, setCustomizing] = useState(false);
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [clearConfirm, setClearConfirm] = useState(false);
+  const [enterpriseOpen, setEnterpriseOpen] = useState(false);
   const { open, setOpen, width, setWidth } = useSidebar();
   const [dragging, setDragging] = useState(false);
   const reduceMotion = useReducedMotion() ?? false;
-  const nav = orderedNav(navOrder);
+  const nav = orderedNav(useVault((s) => s.navOrder));
 
   // Ctrl+B / Cmd+B toggles the sidebar, like most editors.
   useEffect(() => {
@@ -151,6 +131,8 @@ export function Shell({ children }: { children: ReactNode }) {
       .filter((t) => !q || t.title.toLowerCase().includes(q));
   }, [threads, query]);
 
+  const ToggleIcon = open ? PanelLeftClose : PanelLeftOpen;
+
   return (
     <div className={`flex h-app bg-surface text-fg ${dragging ? "cursor-col-resize select-none" : ""}`}>
       <aside
@@ -161,215 +143,154 @@ export function Shell({ children }: { children: ReactNode }) {
           open ? "" : "transition-[width] duration-200 ease-out motion-reduce:transition-none"
         } ${dragging ? "" : "transition-[width] duration-200 ease-out motion-reduce:transition-none"}`}
       >
-{open ? (
-        <div className="flex h-full flex-col" style={{ width: open ? width : 64, minWidth: open ? width : 64 }}>
-          <div className="flex items-center justify-between px-3 pt-3 pb-2">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-controls="app-sidebar"
-              aria-expanded={true}
-              aria-label="Toggle sidebar"
-              title="Toggle sidebar"
-              className="rounded-lg p-2 text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
-            >
-              <LayoutSidebarInsetIcon className="size-4" />
-            </button>
-          </div>
-          <div className="flex flex-col gap-0.5 px-2">
-            <div className="flex items-center gap-2 px-2 py-1">
+        {open ? (
+          <div className="flex h-full flex-col" style={{ width, minWidth: width }}>
+            <div className="flex items-center justify-between px-3 pt-3 pb-2">
               <button
                 type="button"
-                onClick={() => setCustomizing((v) => !v)}
-                className={`text-[11px] font-bold ${customizing ? "text-lime" : "text-muted hover:text-fg"}`}
+                onClick={() => setOpen(false)}
+                aria-controls="app-sidebar"
+                aria-expanded={true}
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                className="rounded-lg p-2 text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
               >
-                {customizing ? "Editing…" : "Customize"}
+                <ToggleIcon className="size-4" />
               </button>
-              {customizing && (
-                <button
-                  type="button"
-                  onClick={() => setCustomizing(false)}
-                  className="text-[11px] font-bold text-muted hover:text-fg"
-                >
-                  Save
-                </button>
-              )}
             </div>
-            <Link
-              to="/"
-              className={`group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-bold transition-colors ${
-                path === "/" ? "text-fg" : "text-muted hover:bg-raised/60 hover:text-fg"
-              }`}
-            >
-              <MarkHome className={`nav-icon size-4 ${path === "/" ? "text-lime" : ""}`} />
-              Home
-            </Link>
-            {(() => {
-              const active = path.startsWith("/chat");
-              return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    newThread();
-                    void navigate({ to: "/chat" });
-                  }}
-                  className={`group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] font-bold transition-colors ${
-                    active ? "text-fg" : "text-muted hover:bg-raised/60 hover:text-fg"
-                  }`}
-                >
-                  <MarkPlus className={`nav-icon size-4 ${active ? "text-lime" : ""}`} />
-                  New session
-                </button>
-              );
-            })()}
-            <label className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-muted transition-colors hover:bg-raised/60 focus-within:text-fg">
-              <MarkSearch className="size-4 shrink-0" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search"
-                className="w-full bg-transparent text-[13px] font-bold text-fg outline-none placeholder:text-muted"
-              />
-            </label>
-            {nav.map((key, index) => {
-              const item = NAV_META[key];
-              const Icon = NAV_ICONS[key];
-              const active = path.startsWith(item.to);
-              return (
-                <div
-                  key={key}
-                  draggable={customizing}
-                  onDragStart={() => setDragIndex(index)}
-                  onDragOver={(e) => {
-                    if (!customizing) return;
-                    e.preventDefault();
-                    if (dragIndex === null || dragIndex === index) return;
-                    const next = [...nav];
-                    const [moved] = next.splice(dragIndex, 1);
-                    next.splice(index, 0, moved);
-                    setNavOrder(next);
-                    setDragIndex(index);
-                  }}
-                  onDragEnd={() => setDragIndex(null)}
-                  className={`flex items-center gap-1 ${customizing ? "cursor-grab active:cursor-grabbing" : ""} ${dragIndex === index ? "opacity-50" : ""}`}
-                >
+
+            <div className="flex flex-col gap-0.5 px-2">
+              <button
+                type="button"
+                onClick={() => {
+                  newThread();
+                  void navigate({ to: "/chat" });
+                }}
+                className={`group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] font-bold transition-colors ${
+                  path.startsWith("/chat") ? "text-fg" : "text-muted hover:bg-raised/60 hover:text-fg"
+                }`}
+              >
+                <MarkPlus className={`nav-icon size-4 ${path.startsWith("/chat") ? "text-lime" : ""}`} />
+                New session
+              </button>
+              {nav.map((key) => {
+                const item = NAV_META[key];
+                const Icon = NAV_ICONS[key];
+                const active = path.startsWith(item.to);
+                return (
                   <Link
+                    key={key}
                     to={item.to}
-                    className={`group flex flex-1 items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-bold outline-none transition-colors ${
-                      active
-                        ? "text-fg"
-                        : "text-muted hover:bg-raised/60 hover:text-fg"
+                    className={`group flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-bold transition-colors ${
+                      active ? "text-fg" : "text-muted hover:bg-raised/60 hover:text-fg"
                     }`}
                   >
                     <Icon className={`nav-icon size-4 ${active ? "text-lime" : ""}`} />
                     <span>{item.label}</span>
                   </Link>
-                  {customizing && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => moveNav(index, -1)}
-                        disabled={index === 0}
-                        className="rounded px-1.5 py-1 text-[11px] text-muted hover:text-fg disabled:opacity-30"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveNav(index, 1)}
-                        disabled={index === nav.length - 1}
-                        className="rounded px-1.5 py-1 text-[11px] text-muted hover:text-fg disabled:opacity-30"
-                      >
-                        ↓
-                      </button>
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="mt-5 flex items-center justify-between px-4 text-[10px] font-bold tracking-[0.14em] text-faint uppercase">
-            <span>Recents {visible.length}</span>
-            {clearConfirm ? (
-              <span className="flex items-center gap-2 tracking-normal normal-case">
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearThreads();
-                    setClearConfirm(false);
-                  }}
-                  className="text-danger hover:text-danger/80"
-                >
-                  Clear all
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setClearConfirm(false)}
-                  className="text-muted hover:text-fg"
-                >
-                  Cancel
-                </button>
-              </span>
-            ) : (
-              threads.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setClearConfirm(true)}
-                  aria-label="Remove all conversations"
-                  title="Remove all conversations"
-                  className="text-faint transition-colors hover:text-danger"
-                >
-                  <MarkTrash className="size-3.5" />
-                </button>
-              )
-            )}
-          </div>
-          <div className="nice-scroll mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-            {visible.map((t) => (
-              <ThreadRow
-                key={t.id}
-                id={t.id}
-                title={t.title}
-                updatedAt={t.updatedAt}
-                active={path.startsWith("/chat") && t.id === activeId}
-                onOpen={() => {
-                  selectThread(t.id);
-                  void navigate({ to: "/chat" });
-                }}
-              />
-            ))}
-            {visible.length === 0 && (
-              <p className="px-2 py-1.5 text-[12px] text-faint">
-                {query.trim() ? "No sessions match." : "No conversations yet."}
-              </p>
-            )}
-          </div>
-
-          <div className="mt-auto px-3 pb-3">
-            <div className="mb-1 flex items-center justify-between py-1 pl-2 pr-0.5">
-              <span className="text-[11px] font-bold text-muted">Theme</span>
-              <ThemeSwitch />
+                );
+              })}
             </div>
-            <button
-              type="button"
-              onClick={() => setFullAccessModalOpen(true)}
-              title="Upgrade via Stripe"
-              className="mb-2 group flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-[13px] font-bold text-muted transition-colors hover:bg-raised/60 hover:text-fg"
-            >
-              <MarkMoney className="nav-icon size-4" />
-              <span className="flex-1 text-left">Get full access</span>
-            </button>
-            <Link
-              to="/settings"
-              className="group flex items-center gap-2.5 rounded-md px-2 py-2 text-[13px] font-bold text-muted transition-colors hover:bg-raised/60 hover:text-fg"
-            >
-              <MarkAccount className="nav-icon size-4" />
-              <span className="flex-1">Account</span>
-              <span className="text-[11px] font-semibold text-faint">Free</span>
-            </Link>
+
+            <div className="mt-5 flex items-center justify-between px-4 text-[10px] font-bold tracking-[0.14em] text-faint uppercase">
+              <span>Conversations {visible.length}</span>
+              {clearConfirm ? (
+                <span className="flex items-center gap-2 tracking-normal normal-case">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearThreads();
+                      setClearConfirm(false);
+                    }}
+                    className="text-danger hover:text-danger/80"
+                  >
+                    Clear all
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setClearConfirm(false)}
+                    className="text-muted hover:text-fg"
+                  >
+                    Cancel
+                  </button>
+                </span>
+              ) : (
+                threads.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setClearConfirm(true)}
+                    aria-label="Remove all conversations"
+                    title="Remove all conversations"
+                    className="text-faint transition-colors hover:text-danger"
+                  >
+                    <MarkTrash className="size-3.5" />
+                  </button>
+                )
+              )}
+            </div>
+
+            {visible.length > 0 && (
+              <div className="mt-1.5 px-2">
+                <label className="group flex items-center gap-2 rounded-md px-2 py-1.5 text-muted transition-colors hover:bg-raised/60 focus-within:text-fg">
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    className="size-3.5 shrink-0 text-faint"
+                    aria-hidden
+                  >
+                    <circle cx="7" cy="7" r="4.5" />
+                    <path d="m10.5 10.5 3 3" />
+                  </svg>
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Filter"
+                    aria-label="Filter conversations"
+                    className="w-full bg-transparent text-[12px] font-bold text-fg outline-none placeholder:text-faint"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="nice-scroll mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+              {visible.map((t) => (
+                <ThreadRow
+                  key={t.id}
+                  id={t.id}
+                  title={t.title}
+                  updatedAt={t.updatedAt}
+                  active={path.startsWith("/chat") && t.id === activeId}
+                  onOpen={() => {
+                    selectThread(t.id);
+                    void navigate({ to: "/chat" });
+                  }}
+                />
+              ))}
+              {visible.length === 0 && (
+                <p className="px-2 py-1.5 text-[12px] text-faint">
+                  {query.trim() ? "No conversations match." : "No conversations yet."}
+                </p>
+              )}
+            </div>
+
+            <div className="mt-auto flex items-center px-3 pb-3">
+              <Link
+                to="/settings"
+                aria-label="Settings"
+                title="Settings"
+                className={`flex size-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${
+                  path.startsWith("/settings")
+                    ? "bg-raised text-fg"
+                    : "text-muted hover:bg-raised hover:text-fg"
+                }`}
+              >
+                <MarkKey className="nav-icon size-4" />
+              </Link>
+            </div>
           </div>
-        </div>
         ) : (
           <div className="flex h-full w-[68px] flex-col py-3">
             <div className="flex items-center px-3 pb-2">
@@ -378,54 +299,27 @@ export function Shell({ children }: { children: ReactNode }) {
                 onClick={() => setOpen(true)}
                 aria-controls="app-sidebar"
                 aria-expanded={false}
-                aria-label="Toggle sidebar"
-                title="Toggle sidebar"
+                aria-label="Expand sidebar"
+                title="Expand sidebar"
                 className="rounded-lg p-2 text-muted transition-colors hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
               >
-                <LayoutSidebarInsetIcon className="size-4" />
+                <ToggleIcon className="size-4" />
               </button>
             </div>
             <div className="flex flex-col items-center gap-2">
-              <Link
-                to="/"
-                aria-label="Home"
-                title="Home"
-                className={`rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${
-                  path === "/" ? "text-lime" : "text-muted hover:text-lime"
-                }`}
-              >
-                <MarkHome className="nav-icon size-4" />
-              </Link>
-              {(() => {
-                const active = path.startsWith("/chat");
-                return (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      newThread();
-                      void navigate({ to: "/chat" });
-                    }}
-                    aria-controls="app-sidebar"
-                    aria-label="New session"
-                    title="New session"
-                    className={`rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${
-                      active ? "text-lime" : "text-muted hover:text-lime"
-                    }`}
-                  >
-                    <MarkPlus className={`nav-icon size-4 ${active ? "text-lime" : ""}`} />
-                  </button>
-                );
-              })()}
               <button
                 type="button"
-                onClick={() => setOpen(true)}
-                aria-controls="app-sidebar"
-                aria-expanded={false}
-                aria-label="Search"
-                title="Search"
-                className="mb-2 rounded-md p-2 text-muted transition-colors hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
+                onClick={() => {
+                  newThread();
+                  void navigate({ to: "/chat" });
+                }}
+                aria-label="New session"
+                title="New session"
+                className={`rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${
+                  path.startsWith("/chat") ? "text-lime" : "text-muted hover:text-lime"
+                }`}
               >
-                <MarkSearch className="nav-icon size-4" />
+                <MarkPlus className={`nav-icon size-4 ${path.startsWith("/chat") ? "text-lime" : ""}`} />
               </button>
               {nav.map((key) => {
                 const Icon = NAV_ICONS[key];
@@ -436,27 +330,26 @@ export function Shell({ children }: { children: ReactNode }) {
                     key={key}
                     to={item.to}
                     title={item.label}
-                    className={`rounded-md p-2 transition-colors ${
+                    aria-label={item.label}
+                    className={`rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${
                       active ? "text-lime" : "text-muted hover:text-lime"
                     }`}
                   >
-                    <Icon className={`nav-icon size-4 ${active ? "text-lime" : ""}`} />
+                    <Icon className="nav-icon size-4" />
                   </Link>
                 );
               })}
             </div>
             <div className="mt-auto flex flex-col items-center gap-2">
-              <ThemeToggleButton />
-              <button
-                type="button"
-                onClick={() => setFullAccessModalOpen(true)}
-                title="Get full access"
-                className="rounded-md p-2 text-muted hover:text-lime"
+              <Link
+                to="/settings"
+                aria-label="Settings"
+                title="Settings"
+                className={`rounded-md p-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime ${
+                  path.startsWith("/settings") ? "text-lime" : "text-muted hover:text-lime"
+                }`}
               >
-                <MarkMoney className="nav-icon size-4" />
-              </button>
-              <Link to="/settings" title="Account" className="rounded-md p-2 text-muted hover:text-lime">
-                <MarkAccount className="nav-icon size-4" />
+                <MarkKey className="nav-icon size-4" />
               </Link>
             </div>
           </div>
@@ -485,41 +378,43 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-2 overflow-x-auto border-b border-line px-3 py-2 md:hidden">
-          {(() => {
-            const active = path.startsWith("/chat");
-            return (
-              <button
-                type="button"
-                onClick={() => {
-                  newThread();
-                  void navigate({ to: "/chat" });
-                }}
-                className={`shrink-0 rounded-md px-2 py-1.5 text-sm font-bold ${
-                  active ? "text-fg" : "text-muted"
+        <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-2.5 md:px-3">
+          <nav aria-label="Main" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                newThread();
+                void navigate({ to: "/chat" });
+              }}
+              className={`shrink-0 rounded-md px-2 py-1.5 text-[13px] font-bold ${
+                path.startsWith("/chat") ? "text-fg" : "text-muted"
+              }`}
+            >
+              New
+            </button>
+            {nav.map((key) => (
+              <Link
+                key={key}
+                to={NAV_META[key].to}
+                className={`shrink-0 rounded-md px-2 py-1.5 text-[13px] font-bold ${
+                  path.startsWith(NAV_META[key].to) ? "text-fg" : "text-muted"
                 }`}
               >
-                New
-              </button>
-            );
-          })()}
-          <Link
-            to="/"
-            className={`shrink-0 rounded-md px-2 py-1.5 text-sm font-bold ${
-              path === "/" ? "text-fg" : "text-muted"
-            }`}
-          >
-            Home
-          </Link>
-          {nav.map((key) => (
-            <Link
-              key={key}
-              to={NAV_META[key].to}
-              className="shrink-0 rounded-md px-2 py-1.5 text-sm font-bold text-muted"
+                {NAV_META[key].label}
+              </Link>
+            ))}
+          </nav>
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setEnterpriseOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-line/70 px-2.5 py-1 text-[11px] font-bold text-muted transition-colors hover:bg-raised hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
             >
-              {NAV_META[key].label}
-            </Link>
-          ))}
+              Free
+              <span className="text-[9px] font-normal text-faint">plan</span>
+            </button>
+            <ThemeToggleButton />
+          </span>
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">
           <motion.div
@@ -533,7 +428,8 @@ export function Shell({ children }: { children: ReactNode }) {
           </motion.div>
         </main>
       </div>
-      <FullAccessModal />
+
+      <EnterpriseDialog open={enterpriseOpen} onClose={() => setEnterpriseOpen(false)} />
     </div>
   );
 }
@@ -582,7 +478,7 @@ function ThreadRow({
           ref={input}
           value={name}
           maxLength={80}
-          aria-label="Session name"
+          aria-label="Conversation name"
           onChange={(e) => setName(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {

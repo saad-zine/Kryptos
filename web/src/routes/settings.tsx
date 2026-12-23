@@ -1,15 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { KeyRound, Keyboard, Loader2, Palette, PanelLeft, SlidersHorizontal } from "lucide-react";
+import {
+  Info,
+  KeyRound,
+  Keyboard,
+  Loader2,
+  MessageSquare,
+  Palette,
+  PanelLeft,
+  SlidersHorizontal,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { MarkMoney, MarkSearch } from "@/components/marks";
+import { MarkSearch } from "@/components/marks";
 import { ThemeCards } from "@/components/settings/theme-cards";
 import { PROVIDERS, providerInfo, type Provider } from "@/lib/models";
 import { NAV_META, NAV_ORDER_DEFAULT, orderedNav, type NavKey } from "@/lib/nav";
 import { relayModels } from "@/lib/relay";
 import { prettyShortcut, shortcutFromEvent } from "@/lib/shortcuts";
 import { useVault, type AnonymizeScope, type KeySettings, type ProviderConfig } from "@/lib/store";
+import { HowItWorks } from "@/routes/docs";
 
 export const Route = createFileRoute("/settings")({ component: SettingsPage });
 
@@ -19,7 +29,7 @@ const SCOPES: { id: AnonymizeScope; label: string; note: string }[] = [
   { id: "text", label: "Prompt only", note: "Mask the prompt, leave attached text as written." },
 ];
 
-type SectionID = "api-key" | "shortcuts" | "preferences" | "appearance" | "sidebar" | "full-access";
+type SectionID = "api-key" | "shortcuts" | "preferences" | "appearance" | "sidebar" | "how-it-works" | "enterprise";
 
 const SECTIONS: { id: SectionID; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { id: "api-key", label: "API key", icon: KeyRound },
@@ -27,7 +37,8 @@ const SECTIONS: { id: SectionID; label: string; icon: ComponentType<{ className?
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "sidebar", label: "Sidebar", icon: PanelLeft },
-  { id: "full-access", label: "Full access", icon: MarkMoney },
+  { id: "how-it-works", label: "How it works", icon: Info },
+  { id: "enterprise", label: "Enterprise", icon: MessageSquare },
 ];
 
 const SECTION_IDS = SECTIONS.map((section) => section.id);
@@ -52,7 +63,6 @@ function SettingsPage() {
   const activateProvider = useVault((s) => s.activateProvider);
   const navOrder = useVault((s) => s.navOrder);
   const setNavOrder = useVault((s) => s.setNavOrder);
-  const setFullAccessModalOpen = useVault((s) => s.setFullAccessModalOpen);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const { active, select } = useSectionSpy(scrollRef);
@@ -613,8 +623,7 @@ function SettingsPage() {
           <section id="sidebar" className="scroll-mt-6 pt-12">
             <h2 className="text-xl tracking-tight text-fg">Sidebar</h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              Choose the order of the sidebar. How it works sits last by default and Account is
-              always pinned to the bottom.
+              Choose the order of the main items. Settings is pinned to the bottom of the sidebar.
             </p>
 
             <div className="mt-4 overflow-hidden rounded-xl border border-line">
@@ -656,20 +665,41 @@ function SettingsPage() {
             </button>
           </section>
 
-          <section id="full-access" className="scroll-mt-6 pt-12">
-            <h2 className="text-xl tracking-tight text-fg">Full access</h2>
+          <section id="how-it-works" className="scroll-mt-6 pt-12">
+            <h2 className="text-xl tracking-tight text-fg">How it works</h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              The free workspace covers local anonymization, file passes and chats with your own
-              key. Full access is the paid workspace for heavier use.
+              Detection, redaction and face cover run on this device. Only the anonymized text ever
+              reaches your model.
             </p>
-            <button
-              type="button"
-              onClick={() => setFullAccessModalOpen(true)}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg border border-line bg-surface/60 px-4 py-2.5 text-sm font-bold text-fg transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
-            >
-              <MarkMoney className="size-4 text-lime" />
-              Get full access
-            </button>
+            <div className="mt-5">
+              <HowItWorks />
+            </div>
+          </section>
+
+          <section id="enterprise" className="scroll-mt-6 pt-12">
+            <h2 className="text-xl tracking-tight text-fg">Enterprise</h2>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+              The free plan covers the online workspace: anonymize with local detection and chat with
+              your own key. For teams, the enterprise plan ships a fully local app — no text ever
+              leaves your network. Talk to us to get set up.
+            </p>
+            <div className="mt-4 overflow-hidden rounded-xl border border-line">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+                <span className="flex-1">
+                  <span className="block text-sm font-bold text-fg">Kryptos for teams</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-muted">
+                    Local deployment · on-prem models · shared workspace · support
+                  </span>
+                </span>
+                <a
+                  href="mailto:hello@kryptos.app?subject=Kryptos%20for%20teams"
+                  className="inline-flex items-center gap-2 rounded-lg bg-lime px-4 py-2 text-xs font-bold text-ink transition-opacity hover:opacity-90"
+                >
+                  <MessageSquare className="size-3.5" />
+                  Talk to us
+                </a>
+              </div>
+            </div>
           </section>
 
           <div className="sticky bottom-0 -mx-6 mt-10 flex flex-wrap items-center gap-3 border-t border-line bg-surface/95 px-6 py-4 backdrop-blur md:-mx-10 md:px-10">

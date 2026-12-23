@@ -1,22 +1,14 @@
-export type NavKey = "dashboard" | "anonymize" | "history" | "blur" | "docs" | "settings";
+// Settings is intentionally not part of the reorderable nav: it lives as a
+// single icon at the bottom of the sidebar.
+export type NavKey = "dashboard" | "anonymize" | "blur";
 
 export const NAV_META: Record<NavKey, { to: string; label: string }> = {
   dashboard: { to: "/dashboard", label: "Dashboard" },
   anonymize: { to: "/anonymize", label: "Anonymize" },
-  history: { to: "/history", label: "History" },
   blur: { to: "/blur", label: "Face blur" },
-  docs: { to: "/docs", label: "How it works" },
-  settings: { to: "/settings", label: "Settings" },
 };
 
-export const NAV_ORDER_DEFAULT: NavKey[] = [
-  "dashboard",
-  "anonymize",
-  "history",
-  "blur",
-  "settings",
-  "docs",
-];
+export const NAV_ORDER_DEFAULT: NavKey[] = ["dashboard", "anonymize", "blur"];
 
 export function orderedNav(order: NavKey[]): NavKey[] {
   const seen = new Set<NavKey>();

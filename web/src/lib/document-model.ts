@@ -193,10 +193,6 @@ export function countEnabledEntities(entities: DocumentEntity[]): number {
     .length;
 }
 
-export function totalOccurrences(entities: DocumentEntity[]): number {
-  return entities.reduce((sum, entity) => sum + entity.occurrences.length, 0);
-}
-
 export function documentSourceKind(file: File | null): DocumentSourceKind {
   if (!file) return "text";
   const type = file.type.toLowerCase();

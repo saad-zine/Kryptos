@@ -1,12 +1,6 @@
 import {
-  Blend,
-  BookOpen,
-  CircleDollarSign,
-  CircleUserRound,
   FileText,
   Gauge,
-  History,
-  House,
   Image,
   Pencil,
   Plus,
@@ -27,36 +21,12 @@ const iconProps = {
   absoluteStrokeWidth: true,
 } as const;
 
-export function MarkAccount({ className }: Props) {
-  return <CircleUserRound className={className} {...iconProps} aria-hidden />;
-}
-
-export function MarkMoney({ className, strokeWidth, ...props }: Props) {
-  return (
-    <CircleDollarSign
-      className={className}
-      strokeWidth={strokeWidth ?? 1.75}
-      absoluteStrokeWidth
-      {...props}
-      aria-hidden
-    />
-  );
-}
-
 export function MarkPlus({ className }: Props) {
   return <Plus className={className} {...iconProps} aria-hidden />;
 }
 
 export function MarkBoard({ className }: Props) {
   return <Gauge className={className} {...iconProps} aria-hidden />;
-}
-
-export function MarkHistory({ className }: Props) {
-  return <History className={className} {...iconProps} aria-hidden />;
-}
-
-export function MarkHome({ className }: Props) {
-  return <House className={className} {...iconProps} aria-hidden />;
 }
 
 export function MarkIncognito({ className }: Props) {
@@ -81,11 +51,29 @@ export function MarkIncognito({ className }: Props) {
 }
 
 export function MarkBlur({ className }: Props) {
-  return <Blend className={className} {...iconProps} aria-hidden />;
-}
-
-export function MarkNotes({ className }: Props) {
-  return <BookOpen className={className} {...iconProps} aria-hidden />;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      {/* face outline */}
+      <path d="M9.5 3.6a8.5 8.5 0 0 1 11 11L14 21.1a2 2 0 0 1-3 .4l-5.5-5.5a2 2 0 0 1 .4-3z" />
+      {/* one visible eye */}
+      <path d="M8 10.5h.01" />
+      {/* blurred eye: fading dashes */}
+      <path d="M12 10.5h.01" opacity="0.6" />
+      <path d="M15 10.5h1.2" opacity="0.35" />
+      <path d="M17.8 10.5h1" opacity="0.18" />
+      {/* mouth */}
+      <path d="M10.5 15.5c.9.9 3.1.9 4 0" />
+    </svg>
+  );
 }
 
 export function MarkKey({ className }: Props) {
@@ -102,21 +90,6 @@ export function MarkTrash({ className }: Props) {
 
 export function MarkSearch({ className }: Props) {
   return <Search className={className} {...iconProps} aria-hidden />;
-}
-
-export function LayoutSidebarInsetIcon({ className }: Props) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 16 16"
-      fill="currentColor"
-      className={className}
-      aria-hidden
-    >
-      <path d="M14 2a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM2 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2z" />
-      <path d="M3 4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
-    </svg>
-  );
 }
 
 export function MarkUpload({ className }: Props) {

@@ -12,7 +12,7 @@ const KRYPTOS_ART = [
   "╚═╝  ╚═╝╚═╝  ╚═╝   ╚═╝   ╚═╝        ╚═╝    ╚═════╝ ╚══════╝",
 ];
 
-export function KryptosEmpty({ incognito, compact = false }: { incognito: boolean; compact?: boolean }) {
+export function KryptosEmpty({ incognito }: { incognito: boolean }) {
   const reduce = useReducedMotion();
   const [visible, setVisible] = useState(false);
 
@@ -24,7 +24,7 @@ export function KryptosEmpty({ incognito, compact = false }: { incognito: boolea
   }, []);
 
   return (
-    <div className={`flex flex-col items-center justify-center ${compact ? "" : "h-full pb-16"}`}>
+    <div className="flex h-full flex-col items-center justify-center pb-16">
       {incognito && (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-raised px-2.5 py-1 text-[11px] text-muted">
           <MarkIncognito className="size-3.5" /> Incognito
@@ -81,9 +81,7 @@ export function KryptosEmpty({ incognito, compact = false }: { incognito: boolea
       >
         {incognito
           ? "This conversation stays in this tab and is never saved."
-          : compact
-            ? "Choose a tool. Your private details stay on your device."
-            : "Ask a question, paste a note, or point at a file. Sensitive spans are stripped before anything reaches your model."}
+          : "Ask a question, paste a note, or point at a file. Sensitive spans are stripped before anything reaches your model."}
       </motion.p>
     </div>
   );

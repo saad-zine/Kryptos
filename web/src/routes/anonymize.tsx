@@ -10,18 +10,20 @@ import {
   FileDown,
   FileText,
   History,
+  Image as ImageIcon,
   Loader2,
   Paperclip,
   ScanFace,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Type,
   Upload,
   X,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EntityPanel, type ReviewEntity } from "@/components/anonymize/entity-panel";
 import { GroqPanel } from "@/components/anonymize/groq-panel";
 import { ImageReview } from "@/components/anonymize/image-review";
@@ -78,7 +80,12 @@ import {
   addManualRegion,
   removeManualRegion,
 } from "@/lib/document-image";
-import { newDocumentId, type DocumentEntity, type Rect } from "@/lib/document-model";
+import {
+  newDocumentId,
+  type DocumentEntity,
+  type DocumentRecord,
+  type Rect,
+} from "@/lib/document-model";
 import { renderDocumentOutput, type RenderProgress } from "@/lib/document-render";
 import { isAbortError } from "@/lib/docling";
 import { ACCEPT, extractText, formatSize, readable } from "@/lib/files";
@@ -94,6 +101,7 @@ import {
 } from "@/lib/pdf-api";
 import {
   analyzeDocument,
+  buildAnalyzedFromBundle,
   makeRecordForAnalyzed,
   sourceKindFor,
   type AnalyzedDocument,
@@ -101,7 +109,13 @@ import {
 import { relayModels } from "@/lib/relay";
 import { scanResidualRisk } from "@/lib/residual-risk";
 import { useVault } from "@/lib/store";
-import { saveDocument } from "@/lib/document-store";
+import {
+  deleteDocument,
+  getDocumentBundle,
+  listDocuments,
+  pruneDocuments,
+  saveDocument,
+} from "@/lib/document-store";
 
 export const Route = createFileRoute("/anonymize")({ component: Anonymize });
 
@@ -198,7 +212,10 @@ function Anonymize() {
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState("");
   const [pdfResult, setPdfResult] = useState<PdfAnonymizationResult | null>(null);
-  const [tab, setTab] = useState<"review" | "terms">("review");
+  const [tab, setTab] = useState<"review" | "history" | "terms">("review");
+  const [historyDocs, setHistoryDocs] = useState<DocumentRecord[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const retention = useVault((s) => s.historyRetentionDays);
 
   const runSeq = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -287,6 +304,164 @@ function Anonymize() {
     setFileName("");
     setFileSize(0);
     setFileError("");
+  }
+
+  const refreshHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      if (retention > 0) await pruneDocuments(retention);
+      setHistoryDocs(await listDocuments());
+    } catch {
+      /* history list is best-effort */
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [retention]);
+
+  useEffect(() => {
+    if (tab !== "history") return;
+    void refreshHistory();
+  }, [tab, retention, refreshHistory]);
+
+  // Mask one page copy the way the export does: redacted values become their
+  // label (custom replacement or token), kept values stay as written.
+  function maskedPageText(pageText: string, entities: DocumentEntity[], decisions: DecisionMap) {
+    let text = pageText;
+    for (const entity of entities) {
+      if (decisionFor(decisions, entity.token).redact === false || !entity.value) continue;
+      text = text.split(entity.value).join(replacementFor(entity, decisionFor(decisions, entity.token)));
+    }
+    return text;
+  }
+
+  function decisionsFromEntities(entities: DocumentEntity[]): DecisionMap {
+    const decisions: DecisionMap = {};
+    for (const entity of entities) {
+      if (entity.occurrences.length === 0) continue;
+      const kept = !entity.occurrences.some((occurrence) => occurrence.enabled);
+      const replacement = entity.replacement?.trim();
+      if (!kept && !replacement) continue;
+      decisions[entity.token] = {
+        redact: !kept,
+        ...(replacement ? { replacement } : {}),
+      };
+    }
+    return decisions;
+  }
+
+  /** Reopen a saved document in the workspace from its retained original. */
+  async function loadFromHistory(id: string) {
+    cancelPending();
+    pdfRequest.current?.abort();
+    pdfRequest.current = null;
+    setPdfBusy(false);
+    setPdfError("");
+    setPdfResult(null);
+    setHistoryNote(null);
+    try {
+      const bundle = await getDocumentBundle(id);
+      if (!bundle) throw new Error("That document is no longer in history.");
+      const { record, pages, entities } = bundle;
+      const decisions = decisionsFromEntities(entities);
+      const hits = entities
+        .map((entity) => {
+          const first = entity.occurrences[0];
+          const source =
+            first?.source === "model" ||
+            first?.source === "regex" ||
+            first?.source === "groq" ||
+            first?.source === "glossary"
+              ? first.source
+              : undefined;
+          return {
+            token: entity.token,
+            value: entity.value,
+            kind: entity.kind,
+            source,
+            score: first?.score,
+          };
+        });
+      const resetBase = () => {
+        setRun(null);
+        setSource("");
+        setFile(null);
+        setFileName("");
+        setFileSize(0);
+        setFileError("");
+        setDecisions({});
+        setActiveToken(null);
+        setShowOriginal(false);
+        setPdfView("visual");
+        setCopied(false);
+        setLogged(false);
+        setExportProgress(null);
+        setWorkspaceAdvancedOpen(false);
+      };
+      if (!bundle.original) {
+        // Text-only passes keep just the anonymized output; the original was
+        // not retained, so there is nothing to re-open.
+        setHistoryNote({
+          text: "Original wasn't retained — enable “Keep originals in history” before saving to reopen a document.",
+          tone: "error",
+        });
+        return;
+      }
+      if (record.sourceKind === "text") {
+        const text = await bundle.original.text();
+        resetBase();
+        setSource(text);
+        setFileName(record.name);
+        setFileSize(record.size);
+        setDecisions(decisions);
+        setRun({ text, threshold, strict, ner: null, phase: "done" });
+        return;
+      }
+      const blob = bundle.original;
+      const file =
+        blob instanceof File ? blob : new File([blob], record.name, { type: blob.type || record.mime });
+      const analysis = buildAnalyzedFromBundle(
+        record.sourceKind === "image" ? "image" : "pdf",
+        pages,
+      );
+      const output = analysis.pageText
+        .map((pageText) => maskedPageText(pageText, entities, decisions))
+        .join("\n\n");
+      resetBase();
+      setFile(file);
+      setFileName(record.name);
+      setFileSize(record.size);
+      setSource(analysis.text);
+      setDecisions(decisions);
+      setRun({
+        text: analysis.text,
+        threshold,
+        strict,
+        ner: null,
+        phase: "done",
+        document: {
+          analysis,
+          output,
+          hits,
+          entities,
+          fileName: record.name,
+          recordId: record.id,
+        },
+      });
+    } catch (err) {
+      setHistoryNote({
+        text: err instanceof Error ? err.message : "Could not open that document.",
+        tone: "error",
+      });
+    }
+  }
+
+  async function deleteFromHistory(id: string) {
+    try {
+      await deleteDocument(id);
+      setHistoryDocs((current) => current.filter((doc) => doc.id !== id));
+    } catch {
+      /* ignore */
+    }
   }
 
   async function startText() {
@@ -972,6 +1147,8 @@ function Anonymize() {
         });
       }
       setLogged(true);
+      setHistoryNote({ text: "Saved to History", tone: "ok" });
+      setTab("review");
     } catch (err) {
       setHistoryNote({
         text:
@@ -1382,7 +1559,7 @@ function Anonymize() {
                 aria-label="Review panel"
                 className="flex items-center gap-1 border-b border-line/60 px-4 pt-2 md:px-5"
               >
-                {(["review", "terms"] as const).map((id) => (
+                {(["review", "history", "terms"] as const).map((id) => (
                   <button
                     key={id}
                     type="button"
@@ -1396,7 +1573,7 @@ function Anonymize() {
                         : "border-transparent text-muted hover:text-fg",
                     )}
                   >
-                    {id === "review" ? "Review" : "Rules"}
+                    {id === "review" ? "Review" : id === "history" ? "History" : "Rules"}
                   </button>
                 ))}
               </div>
@@ -1416,6 +1593,13 @@ function Anonymize() {
                   onReclassify={reclassifyEntity}
                   onToggleCategory={toggleCategory}
                   onReset={resetReview}
+                />
+              ) : tab === "history" ? (
+                <HistoryPanel
+                  documents={historyDocs}
+                  loading={historyLoading}
+                  onOpen={(id) => void loadFromHistory(id)}
+                  onDelete={(id) => void deleteFromHistory(id)}
                 />
               ) : (
                 <TermsPanel
@@ -1851,4 +2035,134 @@ function PreviewText({
       )}
     </>
   );
+}
+
+/** Saved documents for the History tab of the Anonymize workspace. */
+function HistoryPanel({
+  documents,
+  loading,
+  onOpen,
+  onDelete,
+}: {
+  documents: DocumentRecord[];
+  loading: boolean;
+  onOpen: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-center justify-between px-4 pt-4 pb-3 md:px-5">
+        <div>
+          <h2 className="text-[13px] font-bold text-fg">History</h2>
+          <p className="mt-0.5 text-[11px] text-faint">
+            {documents.length} {documents.length === 1 ? "document" : "documents"} saved
+          </p>
+        </div>
+      </header>
+      {loading && (
+        <div className="flex items-center gap-2 px-5 py-4 text-[12px] text-muted">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          Loading history…
+        </div>
+      )}
+      {!loading && documents.length === 0 && (
+        <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+          <span className="flex size-10 items-center justify-center rounded-full bg-raised/60">
+            <History className="size-4.5 text-faint" aria-hidden />
+          </span>
+          <p className="mt-3 text-[13px] text-muted">No documents yet</p>
+        </div>
+      )}
+      {!loading && documents.length > 0 && (
+        <div className="nice-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+          <ul className="space-y-1.5">
+            {documents.map((doc) => (
+              <HistoryRow
+                key={doc.id}
+                doc={doc}
+                onOpen={() => onOpen(doc.id)}
+                onDelete={() => onDelete(doc.id)}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HistoryRow({
+  doc,
+  onOpen,
+  onDelete,
+}: {
+  doc: DocumentRecord;
+  onOpen: () => void;
+  onDelete: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const Icon = doc.sourceKind === "image" ? ImageIcon : FileText;
+  return (
+    <li className="rounded-lg border border-transparent px-2.5 py-2 transition-colors hover:border-line/60 hover:bg-raised/40">
+      <div className="flex items-center gap-2.5">
+        <Icon className="size-4 shrink-0 text-faint" aria-hidden />
+        <button
+          type="button"
+          onClick={onOpen}
+          className="min-w-0 flex-1 text-left"
+          title={doc.originalRetained ? "Open in workspace" : "Original not retained"}
+        >
+          <span className="block truncate text-[13px] text-fg">{doc.name}</span>
+          <span className="mt-0.5 block truncate text-[11px] text-faint">
+            {formatDate(doc.createdAt)} · {doc.entityCount} hidden
+            {!doc.originalRetained && " · original not kept"}
+          </span>
+        </button>
+        {confirming ? (
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                onDelete();
+              }}
+              className="font-bold text-danger hover:text-danger/80"
+            >
+              Delete
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="text-muted hover:text-fg"
+            >
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            aria-label={`Delete ${doc.name}`}
+            title="Delete"
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-danger"
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function formatDate(value: number) {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(value));
+  } catch {
+    return new Date(value).toLocaleString();
+  }
 }

@@ -1,57 +1,72 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { FileCheck2, ScanFace, Bot, ShieldCheck, type LucideIcon } from "lucide-react";
 import { DocumentInspector } from "@/components/docs/document-inspector";
-import { FlowCanvas } from "@/components/docs/flow-canvas";
 import { PatientDocument } from "@/components/docs/sample-document";
 
-export const Route = createFileRoute("/docs")({ component: HowItWorks });
+export const Route = createFileRoute("/docs")({
+  component: () => <div className="nice-scroll h-full min-h-0 overflow-y-auto"><HowItWorks /></div>,
+});
 
-function HowItWorks() {
+/**
+ * Calm, neutral explainer: what Kryptos does and where the protected content
+ * goes. Embedded in Settings and also reachable standalone at /docs.
+ */
+export function HowItWorks() {
   return (
-    <div className="nice-scroll h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto max-w-5xl px-6 py-10 md:px-10 md:py-14">
-        <section id="overview">
-          <header>
-            <p className="text-[11px] font-medium tracking-wide text-lime uppercase">How it works</p>
-            <h1 className="mt-2 max-w-2xl text-3xl tracking-tight text-fg md:text-4xl">
-              Keep the context. Protect the details.
-            </h1>
-            <p className="mt-5 max-w-2xl text-[15px] leading-relaxed text-muted">
-              Personal notes, documents and photos carry details that other people and AI services
-              rarely need. Kryptos helps you share the useful part without exposing the rest:
-              anonymize text and files, blur faces, or chat with your own model while identifying
-              details are replaced and restored on your device.
-            </p>
-          </header>
+    <div className="mx-auto max-w-3xl">
+      <p className="text-[15px] leading-relaxed text-muted">
+        Personal notes, documents and photos carry details that other people and AI services
+        rarely need. Kryptos keeps the context and replaces the details — everything runs on your
+        device, so the original never leaves it.
+      </p>
 
-          <div className="mt-10 grid gap-8 lg:grid-cols-2 lg:gap-10">
-            <figure>
-              <figcaption className="mb-3 flex items-baseline gap-2 text-xs">
-                <span className="font-medium text-fg">Before</span>
-                <span className="text-faint">Original note</span>
-              </figcaption>
-              <div className="relative h-[370px] rounded-[5px] border-2 border-[#252b23] bg-[#fffdf4] text-[#273026] shadow-[4px_5px_0_#252b23]">
-                <PatientDocument revealed />
-              </div>
-            </figure>
-
-            <figure>
-              <figcaption className="mb-3 flex items-baseline gap-2 text-xs">
-                <span className="font-medium text-fg">After</span>
-                <span className="text-faint">Anonymized note · hover or tap to compare</span>
-              </figcaption>
-              <DocumentInspector />
-            </figure>
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <figure>
+          <figcaption className="mb-2 flex items-baseline gap-2 text-xs">
+            <span className="font-medium text-fg">Before</span>
+            <span className="text-faint">Original note</span>
+          </figcaption>
+          <div className="relative h-[300px] rounded-lg border border-line/70 bg-[#fffdf4] text-[#273026]">
+            <PatientDocument revealed />
           </div>
-        </section>
+        </figure>
 
-        <section id="flow" className="pt-16">
-          <h2 className="text-xl tracking-tight text-fg">The flow</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-            Start with any kind of content, protect it locally, then choose where it goes next.
-          </p>
-          <FlowCanvas />
-        </section>
+        <figure>
+          <figcaption className="mb-2 flex items-baseline gap-2 text-xs">
+            <span className="font-medium text-fg">After</span>
+            <span className="text-faint">Anonymized · hover to compare</span>
+          </figcaption>
+          <DocumentInspector />
+        </figure>
       </div>
+
+      <div className="mt-6 overflow-hidden rounded-xl border border-line/70 bg-surface/40">
+        <div className="flex items-start gap-3 border-b border-line/60 px-4 py-3.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-raised text-fg">
+            <ShieldCheck className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[13px] font-bold text-fg">Protected on your device</h3>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted">
+              Detection, redaction and face cover all run locally. Nothing is sent to a server.
+            </p>
+          </div>
+        </div>
+        <div className="grid gap-0 sm:grid-cols-3">
+          <Step icon={FileCheck2} label="Anonymized documents" />
+          <Step icon={ScanFace} label="Blurred faces" />
+          <Step icon={Bot} label="Private chat · BYOK" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Step({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5 sm:border-r sm:border-line/60 sm:last:border-r-0 border-t border-line/60 sm:border-t-0">
+      <Icon className="size-4 shrink-0 text-muted" aria-hidden />
+      <span className="text-[13px] text-fg">{label}</span>
     </div>
   );
 }

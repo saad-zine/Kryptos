@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { Bot } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Area,
   AreaChart,
@@ -9,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { MarkBlur, MarkIncognito } from "@/components/marks";
 import type { Activity } from "@/lib/store";
 import type { Hit, EntityKind } from "@/lib/anonymize";
 import { useVault } from "@/lib/store";
@@ -71,6 +73,27 @@ function Dashboard() {
               New pass
             </Link>
           </div>
+
+          <nav aria-label="Quick actions" className="mt-4 grid gap-3 sm:grid-cols-3">
+            <QuickAction
+              to="/anonymize"
+              icon={<MarkIncognito className="size-4.5" />}
+              title="Anonymize"
+              note="Text, PDFs and images · runs locally"
+            />
+            <QuickAction
+              to="/blur"
+              icon={<MarkBlur className="size-4.5" />}
+              title="Face blur"
+              note="Cover faces in photos before sharing"
+            />
+            <QuickAction
+              to="/chat"
+              icon={<Bot className="size-4.5" strokeWidth={1.75} />}
+              title="Private chat"
+              note="Your own key · details stay on device"
+            />
+          </nav>
 
           <div className="mt-4 flex flex-wrap items-center gap-1.5">
             {RANGES.map((r) => (
@@ -248,6 +271,33 @@ function Dashboard() {
         </div>
       </div>
     </div>
+  );
+}
+
+function QuickAction({
+  to,
+  icon,
+  title,
+  note,
+}: {
+  to: string;
+  icon: ReactNode;
+  title: string;
+  note: string;
+}) {
+  return (
+    <Link
+      to={to}
+      className="group flex items-center gap-3 rounded-xl border border-line/70 bg-surface/60 px-4 py-3.5 transition-colors hover:border-lime/50 hover:bg-surface"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-raised text-fg transition-colors group-hover:text-lime">
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[13px] font-bold text-fg">{title}</span>
+        <span className="mt-0.5 block truncate text-[11px] text-muted">{note}</span>
+      </span>
+    </Link>
   );
 }
 
