@@ -1252,6 +1252,186 @@ function Anonymize() {
       : "Download PNG"
     : "Download .txt";
 
+  const rail = (
+            <motion.aside
+              initial={reduceMotion ? false : { opacity: 0, x: 24 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.32, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
+              className="flex min-h-0 flex-col lg:overflow-hidden"
+            >
+              <div
+                role="tablist"
+                aria-label="Review panel"
+                className="flex items-center gap-1 border-b border-line/60 px-4 pt-2 md:px-5"
+              >
+                {(["review", "history", "terms"] as const).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === id}
+                    onClick={() => setTab(id)}
+                    className={cn(
+                      "border-b-2 px-2.5 pb-2.5 pt-1.5 text-[12px] font-bold transition-colors",
+                      tab === id
+                        ? "border-lime text-fg"
+                        : "border-transparent text-muted hover:text-fg",
+                    )}
+                  >
+                    {id === "review" ? "Review" : id === "history" ? "History" : "Rules"}
+                  </button>
+                ))}
+              </div>
+
+              {tab === "review" ? (
+                activeRun ? (
+                  <EntityPanel
+                    entities={reviewEntities}
+                    decisions={decisions}
+                    activeToken={activeToken}
+                    residual={residual}
+                    busy={busy}
+                    onSelect={(token) =>
+                      setActiveToken((current) => (current === token ? null : token))
+                    }
+                    onToggle={toggleEntity}
+                    onRename={renameEntity}
+                    onReclassify={reclassifyEntity}
+                    onToggleCategory={toggleCategory}
+                    onReset={resetReview}
+                  />
+                ) : (
+                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+                    <span className="flex size-10 items-center justify-center rounded-full bg-raised/60">
+                      <ShieldCheck className="size-4.5 text-faint" aria-hidden />
+                    </span>
+                    <p className="mt-3 text-[13px] text-muted">Nothing to review yet</p>
+                    <p className="mt-1 max-w-56 text-[11px] leading-relaxed text-faint">
+                      Anonymize text or a file to see detected values here, or reopen a saved
+                      document from History.
+                    </p>
+                  </div>
+                )
+              ) : tab === "history" ? (
+                <HistoryPanel
+                  documents={historyDocs}
+                  loading={historyLoading}
+                  onOpen={(id) => void loadFromHistory(id)}
+                  onDelete={(id) => void deleteFromHistory(id)}
+                />
+              ) : (
+                <TermsPanel
+                  glossary={glossary}
+                  suppressed={suppressed}
+                  busy={busy}
+                  onAddTerm={(term, kind) =>
+                    useVault.getState().addGlossaryTerm(term, kind)
+                  }
+                  onRemoveTerm={(id) => useVault.getState().removeGlossaryTerm(id)}
+                  onRestore={(value) => useVault.getState().unsuppressValue(value)}
+                  onClearSuppressed={() => useVault.getState().clearSuppressed()}
+                  onRedetect={activeRun ? () => void redetect() : undefined}
+                />
+              )}
+
+              <div className="border-t border-line/60">
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceAdvancedOpen((value) => !value)}
+                  aria-expanded={workspaceAdvancedOpen}
+                  className="flex w-full items-center gap-2 px-4 py-3 text-left text-[12px] text-muted transition-colors hover:text-fg md:px-5"
+                >
+                  <SlidersHorizontal className="size-3.5" aria-hidden />
+                  Detection
+                  {settingsChanged && <span className="size-1.5 rounded-full bg-lime" title="Settings changed — re-detect" />}
+                  <ChevronDown
+                    className={`ms-auto size-3.5 transition-transform ${workspaceAdvancedOpen ? "rotate-180" : ""}`}
+                    aria-hidden
+                  />
+                </button>
+                {workspaceAdvancedOpen && (
+                  <div className="space-y-4 border-t border-line/60 px-4 py-4 md:px-5">
+                    <div className="flex items-center gap-2 text-[11px] text-muted">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          service === "online" ? "bg-lime" : service === "offline" ? "bg-faint" : "bg-faint animate-pulse",
+                        )}
+                      />
+                      {documentRun
+                        ? "Pages read on this device"
+                        : activeRun?.ner?.online
+                          ? `Local model · ${activeRun.ner.model}`
+                          : "Rules only · local model offline"}
+                      {totalMs > 0 && <span className="text-faint">· {Math.round(totalMs)} ms</span>}
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] text-muted">Strict mode</span>
+                        <Tooltip label="Also masks capitalised single words when the model is offline">
+                          <Switch checked={strict} onCheckedChange={setStrict} label="Strict mode" />
+                        </Tooltip>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] text-muted">Confidence</span>
+                        <span className="flex items-center gap-2">
+                          <input
+                            type="range"
+                            min={0.1}
+                            max={0.95}
+                            step={0.05}
+                            value={threshold}
+                            onChange={(event) => setThreshold(Number(event.target.value))}
+                            className="w-24 accent-lime"
+                            aria-label="Detection confidence threshold"
+                          />
+                          <span className="w-8 text-right tabular-nums text-[11px] text-fg">
+                            {threshold.toFixed(2)}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {settingsChanged && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-raised/70 px-3 py-2">
+                        <span className="text-[11px] text-muted">Settings changed</span>
+                        <button
+                          type="button"
+                          onClick={() => void redetect()}
+                          className="rounded-full bg-fg px-3 py-1 text-[11px] font-semibold text-ink transition-opacity hover:opacity-90"
+                        >
+                          Re-detect
+                        </button>
+                      </div>
+                    )}
+
+                    <GroqPanel
+                      open={groqOpen}
+                      onToggleOpen={() => setGroqOpen((value) => !value)}
+                      models={groqModels}
+                      fetching={groqFetching}
+                      error={groqError}
+                      onFetchModels={() => void fetchGroqModels()}
+                    />
+
+                    {file && isPdfApiFile(file) && (
+                      <PdfApiSection
+                        onRun={() => void runPdfAnonymization()}
+                        busy={pdfBusy}
+                        result={pdfResult}
+                        error={pdfError}
+                        safeLabel={downloadLabel}
+                        onDownload={downloadPdf}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </motion.aside>
+  );
+
   return (
     <div
       className="relative flex h-full min-h-0 flex-col"
@@ -1305,8 +1485,9 @@ function Anonymize() {
             onCancel={() => cancelPending()}
           />
         </div>
-      ) : activeRun ? (
+      ) : (
         <div className="flex min-h-0 flex-1 flex-col">
+          {activeRun && (
           <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line/60 px-4 py-2.5 md:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <Tooltip label="Start over">
@@ -1421,6 +1602,7 @@ function Anonymize() {
               </button>
             </div>
           </header>
+          )}
 
           {exportProgress && (
             <div
@@ -1443,6 +1625,7 @@ function Anonymize() {
           )}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_390px] lg:overflow-hidden">
+            {activeRun ? (
             <motion.section
               initial={reduceMotion ? false : { opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -1547,176 +1730,14 @@ function Anonymize() {
                 )}
               </div>
             </motion.section>
-
-            <motion.aside
-              initial={reduceMotion ? false : { opacity: 0, x: 24 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.32, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
-              className="flex min-h-0 flex-col lg:overflow-hidden"
-            >
-              <div
-                role="tablist"
-                aria-label="Review panel"
-                className="flex items-center gap-1 border-b border-line/60 px-4 pt-2 md:px-5"
+            ) : (
+              <motion.section
+                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                className="flex min-h-[58vh] flex-col items-center justify-center border-b border-line/60 px-5 py-10 md:px-8 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-b-0"
               >
-                {(["review", "history", "terms"] as const).map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === id}
-                    onClick={() => setTab(id)}
-                    className={cn(
-                      "border-b-2 px-2.5 pb-2.5 pt-1.5 text-[12px] font-bold transition-colors",
-                      tab === id
-                        ? "border-lime text-fg"
-                        : "border-transparent text-muted hover:text-fg",
-                    )}
-                  >
-                    {id === "review" ? "Review" : id === "history" ? "History" : "Rules"}
-                  </button>
-                ))}
-              </div>
-
-              {tab === "review" ? (
-                <EntityPanel
-                  entities={reviewEntities}
-                  decisions={decisions}
-                  activeToken={activeToken}
-                  residual={residual}
-                  busy={busy}
-                  onSelect={(token) =>
-                    setActiveToken((current) => (current === token ? null : token))
-                  }
-                  onToggle={toggleEntity}
-                  onRename={renameEntity}
-                  onReclassify={reclassifyEntity}
-                  onToggleCategory={toggleCategory}
-                  onReset={resetReview}
-                />
-              ) : tab === "history" ? (
-                <HistoryPanel
-                  documents={historyDocs}
-                  loading={historyLoading}
-                  onOpen={(id) => void loadFromHistory(id)}
-                  onDelete={(id) => void deleteFromHistory(id)}
-                />
-              ) : (
-                <TermsPanel
-                  glossary={glossary}
-                  suppressed={suppressed}
-                  busy={busy}
-                  onAddTerm={(term, kind) =>
-                    useVault.getState().addGlossaryTerm(term, kind)
-                  }
-                  onRemoveTerm={(id) => useVault.getState().removeGlossaryTerm(id)}
-                  onRestore={(value) => useVault.getState().unsuppressValue(value)}
-                  onClearSuppressed={() => useVault.getState().clearSuppressed()}
-                  onRedetect={activeRun ? () => void redetect() : undefined}
-                />
-              )}
-
-              <div className="border-t border-line/60">
-                <button
-                  type="button"
-                  onClick={() => setWorkspaceAdvancedOpen((value) => !value)}
-                  aria-expanded={workspaceAdvancedOpen}
-                  className="flex w-full items-center gap-2 px-4 py-3 text-left text-[12px] text-muted transition-colors hover:text-fg md:px-5"
-                >
-                  <SlidersHorizontal className="size-3.5" aria-hidden />
-                  Detection
-                  {settingsChanged && <span className="size-1.5 rounded-full bg-lime" title="Settings changed — re-detect" />}
-                  <ChevronDown
-                    className={`ms-auto size-3.5 transition-transform ${workspaceAdvancedOpen ? "rotate-180" : ""}`}
-                    aria-hidden
-                  />
-                </button>
-                {workspaceAdvancedOpen && (
-                  <div className="space-y-4 border-t border-line/60 px-4 py-4 md:px-5">
-                    <div className="flex items-center gap-2 text-[11px] text-muted">
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          service === "online" ? "bg-lime" : service === "offline" ? "bg-faint" : "bg-faint animate-pulse",
-                        )}
-                      />
-                      {documentRun
-                        ? "Pages read on this device"
-                        : activeRun.ner?.online
-                          ? `Local model · ${activeRun.ner.model}`
-                          : "Rules only · local model offline"}
-                      {totalMs > 0 && <span className="text-faint">· {Math.round(totalMs)} ms</span>}
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] text-muted">Strict mode</span>
-                        <Tooltip label="Also masks capitalised single words when the model is offline">
-                          <Switch checked={strict} onCheckedChange={setStrict} label="Strict mode" />
-                        </Tooltip>
-                      </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] text-muted">Confidence</span>
-                        <span className="flex items-center gap-2">
-                          <input
-                            type="range"
-                            min={0.1}
-                            max={0.95}
-                            step={0.05}
-                            value={threshold}
-                            onChange={(event) => setThreshold(Number(event.target.value))}
-                            className="w-24 accent-lime"
-                            aria-label="Detection confidence threshold"
-                          />
-                          <span className="w-8 text-right tabular-nums text-[11px] text-fg">
-                            {threshold.toFixed(2)}
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {settingsChanged && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-raised/70 px-3 py-2">
-                        <span className="text-[11px] text-muted">Settings changed</span>
-                        <button
-                          type="button"
-                          onClick={() => void redetect()}
-                          className="rounded-full bg-fg px-3 py-1 text-[11px] font-semibold text-ink transition-opacity hover:opacity-90"
-                        >
-                          Re-detect
-                        </button>
-                      </div>
-                    )}
-
-                    <GroqPanel
-                      open={groqOpen}
-                      onToggleOpen={() => setGroqOpen((value) => !value)}
-                      models={groqModels}
-                      fetching={groqFetching}
-                      error={groqError}
-                      onFetchModels={() => void fetchGroqModels()}
-                    />
-
-                    {file && isPdfApiFile(file) && (
-                      <PdfApiSection
-                        onRun={() => void runPdfAnonymization()}
-                        busy={pdfBusy}
-                        result={pdfResult}
-                        error={pdfError}
-                        safeLabel={downloadLabel}
-                        onDownload={downloadPdf}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-            </motion.aside>
-          </div>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-10 md:px-8">
-          <div className="w-full max-w-xl">
+                <div className="w-full max-w-xl">
             <h1 className="text-center text-2xl font-medium tracking-tight text-fg md:text-3xl">
               Clean it before it leaves.
             </h1>
@@ -1900,6 +1921,10 @@ function Anonymize() {
                 {fileError}
               </p>
             )}
+                </div>
+              </motion.section>
+            )}
+            {rail}
           </div>
         </div>
       )}
