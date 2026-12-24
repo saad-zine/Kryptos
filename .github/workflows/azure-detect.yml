@@ -1,0 +1,36 @@
+name: Deploy detect model to Azure
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile.detect"
+      - "src/**"
+      - "pyproject.toml"
+      - ".github/workflows/azure-detect.yml"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: 1985af49-7d99-40db-8919-1225594c8bcc
+          tenant-id: 98199ec9-c497-42fd-9ca1-fb9e812bfd97
+          subscription-id: a459d704-26dd-46a6-9574-e4d72b948d99
+      - name: Build and push image
+        run: |
+          az acr login --name kryptosdetectsaad
+          docker build -f Dockerfile.detect -t kryptosdetectsaad.azurecr.io/kryptos-detect:${{ github.sha }} .
+          docker push kryptosdetectsaad.azurecr.io/kryptos-detect:${{ github.sha }}
+      - name: Update Container App
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+          az containerapp update --name kryptos-detect --resource-group kryptos-rg --image kryptosdetectsaad.azurecr.io/kryptos-detect:${{ github.sha }}
