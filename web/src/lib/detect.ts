@@ -227,6 +227,18 @@ function isIgnoredChatWord(value: string) {
   return IGNORED_SHORT_WORDS.has(cleaned);
 }
 
+function groqEntities(text: string, rawEntities: { text: string; kind: string; score?: number }[]) {
+  const entities: NerEntity[] = [];
+  for (const raw of rawEntities) {
+    const value = raw.text.trim();
+    if (!value) continue;
+    const kind = normalizeEntityKind(raw.kind) ?? "PERSON";
+    if (isIgnoredChatWord(value)) continue;
+    entities.push(...spansFor(text, value, kind, raw.score ?? 0.9, entities));
+  }
+  return entities;
+}
+
 export type DetectPiiOptions = {
   threshold?: number;
   timeoutMs?: number;
@@ -265,10 +277,14 @@ export async function detectGroq(
     );
   }
   const started = performance.now();
+  // The relay allows 30s; pure LLM mode waits for its real error instead of
+  // cutting it off at the shorter parallel-mode race.
+  const timeoutMs = options.strict ? 35_000 : 10_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    // Race against a tight timeout so a slow/stalled Groq call never freezes
-    // multi-page PDF scanning when the local model has already responded.
-    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10_000));
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
     const result = await Promise.race([
       relayGroqDetect({ data: { apiKey, model, text } }),
       timeout,
@@ -276,19 +292,11 @@ export async function detectGroq(
     if (signal?.aborted) return null;
     if (!result) return fail("Groq detection timed out.");
     if (!result.ok) return fail(result.error || "Groq detection failed.");
-    const entities: NerEntity[] = [];
-    for (const raw of result.entities) {
-      const value = raw.text.trim();
-      if (!value) continue;
-      const kind = normalizeEntityKind(raw.kind) ?? "PERSON";
-      if (isIgnoredChatWord(value)) continue;
-      entities.push(...spansFor(text, value, kind, raw.score ?? 0.9, entities));
-    }
     return {
       model: result.model || model,
       device: "groq",
       ms: Math.round(performance.now() - started),
-      entities,
+      entities: groqEntities(text, result.entities),
     };
   } catch (err) {
     if (signal?.aborted) return null;
@@ -296,6 +304,8 @@ export async function detectGroq(
       throw err instanceof Error ? err : new Error("Groq detection failed.");
     }
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
