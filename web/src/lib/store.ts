@@ -117,6 +117,8 @@ type State = {
   anonymizeGroqKey: string;
   anonymizeGroqModel: string;
   anonymizeGroqEnabled: boolean;
+  /** Pure-LLM mode: use Groq only, skipping the local model, rules and glossary. */
+  anonymizeGroqOnly: boolean;
   navOrder: NavKey[];
   strict: boolean;
   threshold: number;
@@ -151,6 +153,7 @@ type State = {
   setAnonymizeGroqKey: (v: string) => void;
   setAnonymizeGroqModel: (v: string) => void;
   setAnonymizeGroqEnabled: (v: boolean) => void;
+  setAnonymizeGroqOnly: (v: boolean) => void;
   setNavOrder: (v: NavKey[]) => void;
   setStrict: (v: boolean) => void;
   setThreshold: (v: number) => void;
@@ -218,6 +221,7 @@ export const useVault = create<State>()(
       anonymizeGroqKey: "",
       anonymizeGroqModel: "llama-3.3-70b-versatile",
       anonymizeGroqEnabled: false,
+      anonymizeGroqOnly: false,
       navOrder: NAV_ORDER_DEFAULT,
       strict: true,
       threshold: 0.5,
@@ -295,6 +299,7 @@ export const useVault = create<State>()(
       setAnonymizeGroqKey: (anonymizeGroqKey) => set({ anonymizeGroqKey }),
       setAnonymizeGroqModel: (anonymizeGroqModel) => set({ anonymizeGroqModel }),
       setAnonymizeGroqEnabled: (anonymizeGroqEnabled) => set({ anonymizeGroqEnabled }),
+      setAnonymizeGroqOnly: (anonymizeGroqOnly) => set({ anonymizeGroqOnly }),
       setNavOrder: (navOrder) => set({ navOrder }),
       setStrict: (strict) => set({ strict }),
       setThreshold: (threshold) => set({ threshold }),

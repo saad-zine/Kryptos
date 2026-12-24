@@ -259,7 +259,7 @@ function SettingsPage() {
 
           <header id="api-key" className="scroll-mt-6">
             <p className="text-[11px] font-medium tracking-wide text-lime uppercase">Settings</p>
-            <h1 className="mt-2 text-3xl tracking-tight text-fg md:text-4xl">
+            <h1 className="mt-2 font-sans text-3xl font-semibold tracking-[-0.025em] text-fg md:text-4xl">
               Bring the model you already use
             </h1>
             <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted">
@@ -517,9 +517,9 @@ function SettingsPage() {
             <div className="mt-4 overflow-hidden rounded-xl border border-line">
               <div className="flex items-start gap-3 border-b border-line/60 px-4 py-4">
                 <span className="flex-1">
-                  <span className="block text-sm font-bold text-fg">Restore tokens in replies</span>
+                  <span className="block text-sm font-bold text-fg">Restore originals in replies</span>
                   <span className="mt-1 block text-xs leading-relaxed text-muted">
-                    After the model answers, known tokens are replaced with your originals locally.
+                    After the model answers, known fakes are replaced with your originals locally.
                     The model still never saw them.
                   </span>
                 </span>
@@ -527,7 +527,7 @@ function SettingsPage() {
                   type="button"
                   role="switch"
                   aria-checked={draft.restoreReplies}
-                  aria-label="Restore tokens in replies"
+                  aria-label="Restore originals in replies"
                   onClick={() => update({ restoreReplies: !draft.restoreReplies })}
                   className="mt-0.5 shrink-0 rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime"
                 >
@@ -540,7 +540,7 @@ function SettingsPage() {
                   <span className="block text-sm font-bold text-fg">Keep originals in history</span>
                   <span className="mt-1 block text-xs leading-relaxed text-muted">
                     Save the original file and original values in local history so you can preview
-                    them and see what each token replaced. This data stays in this browser.
+                    them and see what each fake replaced. This data stays in this browser.
                   </span>
                 </span>
                 <button

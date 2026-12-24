@@ -186,26 +186,102 @@ function spansFor(
   return out;
 }
 
-/** Detect PII with Groq. Resolves null when the call fails or the text is too long. */
+// Groq occasionally tags bare greetings/filler words as PERSON or ORG on short
+// chat messages. Filter those out so "hello" never turns into a fake company.
+const IGNORED_SHORT_WORDS = new Set([
+  "hi",
+  "hey",
+  "hello",
+  "heya",
+  "yo",
+  "sup",
+  "ok",
+  "okay",
+  "yes",
+  "no",
+  "yeah",
+  "yep",
+  "nope",
+  "thanks",
+  "thank",
+  "thank you",
+  "please",
+  "sorry",
+  "bye",
+  "goodbye",
+  "test",
+  "testing",
+  "bonjour",
+  "bonsoir",
+  "salut",
+  "coucou",
+  "merci",
+  "salam",
+  "salam alaykoum",
+  "marhaba",
+  "ahlan",
+]);
+
+function isIgnoredChatWord(value: string) {
+  const cleaned = value.trim().toLowerCase().replace(/^[.,!?;:'"]|[.,!?;:'"]$/g, "").trim();
+  return IGNORED_SHORT_WORDS.has(cleaned);
+}
+
+export type DetectPiiOptions = {
+  threshold?: number;
+  timeoutMs?: number;
+  groq?: GroqConfig | null;
+  /** Pure-LLM mode: Groq only, skipping the local model, rules and glossary. */
+  groqOnly?: boolean;
+  signal?: AbortSignal;
+};
+
+export type DetectGroqOptions = {
+  /** Throw a readable error instead of returning null (pure-LLM mode). */
+  strict?: boolean;
+};
+
+/** Detect PII with Groq. Resolves null when the call fails or times out, unless `strict` is set. */
 export async function detectGroq(
   text: string,
   config: GroqConfig,
   signal?: AbortSignal,
+  options: DetectGroqOptions = {},
 ): Promise<DetectResult | null> {
   const apiKey = config.apiKey.trim();
   const model = config.model.trim();
-  if (!text.trim() || !apiKey || !model || text.length > GROQ_MAX_CHARS || signal?.aborted) {
+  const fail = (message: string): null => {
+    if (options.strict) throw new Error(message);
     return null;
+  };
+  if (signal?.aborted) return null;
+  if (!apiKey || !model) return fail("Groq detection needs an API key and model.");
+  if (!text.trim()) {
+    return options.strict ? { model, device: "groq", ms: 0, entities: [] } : null;
+  }
+  if (text.length > GROQ_MAX_CHARS) {
+    return fail(
+      `Groq detection supports up to ${GROQ_MAX_CHARS.toLocaleString()} characters per pass (got ${text.length.toLocaleString()}).`,
+    );
   }
   const started = performance.now();
   try {
-    const result = await relayGroqDetect({ data: { apiKey, model, text } });
-    if (!result.ok || signal?.aborted) return null;
+    // Race against a tight timeout so a slow/stalled Groq call never freezes
+    // multi-page PDF scanning when the local model has already responded.
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10_000));
+    const result = await Promise.race([
+      relayGroqDetect({ data: { apiKey, model, text } }),
+      timeout,
+    ]);
+    if (signal?.aborted) return null;
+    if (!result) return fail("Groq detection timed out.");
+    if (!result.ok) return fail(result.error || "Groq detection failed.");
     const entities: NerEntity[] = [];
     for (const raw of result.entities) {
       const value = raw.text.trim();
       if (!value) continue;
       const kind = normalizeEntityKind(raw.kind) ?? "PERSON";
+      if (isIgnoredChatWord(value)) continue;
       entities.push(...spansFor(text, value, kind, raw.score ?? 0.9, entities));
     }
     return {
@@ -214,7 +290,11 @@ export async function detectGroq(
       ms: Math.round(performance.now() - started),
       entities,
     };
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) return null;
+    if (options.strict) {
+      throw err instanceof Error ? err : new Error("Groq detection failed.");
+    }
     return null;
   }
 }
@@ -222,10 +302,11 @@ export async function detectGroq(
 /**
  * Run the local fine-tuned model and, when configured, Groq in parallel and
  * merge their spans. The regex pass still runs in `anonymize()` on top.
+ * With `groqOnly`, only Groq runs and failures throw instead of falling back.
  */
 export async function detectPii(
   text: string,
-  options: { threshold?: number; timeoutMs?: number; groq?: GroqConfig | null; signal?: AbortSignal } = {},
+  options: DetectPiiOptions = {},
 ): Promise<DetectBundle> {
   if (!text.trim()) {
     return {
@@ -241,6 +322,37 @@ export async function detectPii(
   const started = performance.now();
   const groqConfig =
     options.groq?.apiKey.trim() && options.groq.model.trim() ? options.groq : null;
+
+  // Pure-LLM mode: Groq is the only detector — no local model, rules or glossary.
+  if (options.groqOnly) {
+    if (!groqConfig) {
+      throw new Error(
+        "Pure LLM mode needs a Groq API key and model. Add them in Detection options or turn Pure LLM off.",
+      );
+    }
+    const groq = await detectGroq(text, groqConfig, options.signal, { strict: true });
+    if (options.signal?.aborted) {
+      return {
+        entities: [],
+        local: null,
+        groq: null,
+        model: "none",
+        device: "none",
+        ms: Math.round(performance.now() - started),
+        online: false,
+      };
+    }
+    return {
+      entities: groq?.entities ?? [],
+      local: null,
+      groq,
+      model: groq?.model ?? groqConfig.model,
+      device: "groq",
+      ms: Math.round(performance.now() - started),
+      online: Boolean(groq),
+    };
+  }
+
   // Long files skip Groq, so they get the full local timeout.
   const useGroq = Boolean(groqConfig && text.length <= GROQ_MAX_CHARS);
   // When Groq can answer, don't make the preview wait a full local timeout.
@@ -309,11 +421,17 @@ export type MaskResult = {
 export async function detectAndMask(
   source: string,
   prior: Hit[],
-  options: { strict: boolean; threshold?: number; groq?: GroqConfig | null },
+  options: {
+    strict: boolean;
+    threshold?: number;
+    groq?: GroqConfig | null;
+    groqOnly?: boolean;
+  },
 ): Promise<MaskResult> {
   const bundle = await detectPii(source, {
     threshold: options.threshold,
     groq: options.groq,
+    groqOnly: options.groqOnly,
   });
   const result = anonymize(
     source,
@@ -321,6 +439,7 @@ export async function detectAndMask(
     options.strict,
     bundle.entities,
     suppressedValues(useVault.getState().suppressed),
+    { rules: !options.groqOnly },
   );
   return {
     text: result.text,

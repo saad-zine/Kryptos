@@ -1,8 +1,8 @@
-// Checks a model reply for placeholder-token handling.
+// Checks a model reply for private-value handling.
 //
-// The model never sees real values, only tokens like [[PERSON_1]]. A reply can
-// therefore contain:
-//   - known tokens: placeholders we actually sent (safe, substituted locally)
+// The model never sees real values, only fakes like "Amara Okafor" or legacy
+// placeholders like [[PERSON_1]]. A reply can therefore contain:
+//   - known fakes: surrogates we actually sent (safe, restored on-device)
 //   - invented tokens: placeholder-looking strings the model made up (a sign it
 //     hallucinated an entity rather than using ours)
 //   - none: the model answered without referencing private entities
@@ -12,7 +12,7 @@
 import type { Hit } from "@/lib/anonymize";
 
 export type LeakReport = {
-  /** Tokens we sent that the reply mentions. */
+  /** Surrogates we sent that the reply mentions. */
   known: Hit[];
   /** Placeholder-shaped strings the reply invented. */
   invented: string[];
@@ -23,6 +23,10 @@ const TOKEN_RE = /\[\[[A-Z]{2,}_\d+\]\]/g;
 export function scanReply(raw: string, hits: Hit[]): LeakReport {
   const byToken = new Map(hits.map((h) => [h.token, h]));
   const known = new Map<string, Hit>();
+  for (const hit of hits) {
+    if (!hit.token) continue;
+    if (raw.includes(hit.token)) known.set(hit.token, hit);
+  }
   const invented = new Set<string>();
   for (const match of raw.matchAll(TOKEN_RE)) {
     const token = match[0];

@@ -58,9 +58,19 @@ export async function loadImageFile(file: Blob) {
   }
 }
 
-export async function detectFaces(image: HTMLImageElement): Promise<BlurRegion[]> {
+export type FaceSource = HTMLImageElement | HTMLCanvasElement;
+
+function sourceSize(source: FaceSource) {
+  if ("naturalWidth" in source) {
+    return { width: source.naturalWidth, height: source.naturalHeight };
+  }
+  return { width: source.width, height: source.height };
+}
+
+export async function detectFaces(source: FaceSource): Promise<BlurRegion[]> {
   const detector = await getDetector();
-  const result = detector.detect(image);
+  const result = detector.detect(source);
+  const { width: sourceWidth, height: sourceHeight } = sourceSize(source);
   const regions: BlurRegion[] = [];
   for (const [index, detection] of result.detections.entries()) {
     const box = detection.boundingBox;
@@ -68,14 +78,14 @@ export async function detectFaces(image: HTMLImageElement): Promise<BlurRegion[]
     const padX = box.width * 0.12;
     const padTop = box.height * 0.2;
     const padBottom = box.height * 0.12;
-    const x = clamp(box.originX - padX, 0, image.naturalWidth);
-    const y = clamp(box.originY - padTop, 0, image.naturalHeight);
+    const x = clamp(box.originX - padX, 0, sourceWidth);
+    const y = clamp(box.originY - padTop, 0, sourceHeight);
     regions.push({
       id: `face-${index}-${Math.round(box.originX)}-${Math.round(box.originY)}`,
       x,
       y,
-      width: clamp(box.width + padX * 2, 1, image.naturalWidth - x),
-      height: clamp(box.height + padTop + padBottom, 1, image.naturalHeight - y),
+      width: clamp(box.width + padX * 2, 1, sourceWidth - x),
+      height: clamp(box.height + padTop + padBottom, 1, sourceHeight - y),
       kind: "FACE",
       label: `Face ${index + 1}`,
       score: detection.categories[0]?.score,

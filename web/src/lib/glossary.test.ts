@@ -90,7 +90,7 @@ test("glossary spans feed anonymize and win over overlapping terms", () => {
     spans.map((span) => text.slice(span.start, span.end)),
     ["Kestrel Project", "Kestrel"],
   );
-  const result = anonymize(text, [], false, spans);
+  const result = anonymize(text, [], false, spans, [], "placeholder");
   assert.equal(result.text, "The [[ORG_1]] is active; [[ORG_2]] stays.");
   const org = result.hits.find((hit) => hit.token === "[[ORG_1]]");
   assert.equal(org?.source, "glossary");
@@ -100,10 +100,17 @@ test("glossary spans feed anonymize and win over overlapping terms", () => {
 test("glossary spans take precedence over overlapping model spans", () => {
   const entries: GlossaryEntry[] = [{ id: "g:atlas", term: "Atlas", kind: "ORG" }];
   const text = "Atlas";
-  const result = anonymize(text, [], false, [
-    ...glossarySpans(text, entries),
-    { start: 0, end: 5, kind: "PERSON", score: 0.9, source: "model" },
-  ]);
+  const result = anonymize(
+    text,
+    [],
+    false,
+    [
+      ...glossarySpans(text, entries),
+      { start: 0, end: 5, kind: "PERSON", score: 0.9, source: "model" },
+    ],
+    [],
+    "placeholder",
+  );
   assert.equal(result.text, "[[ORG_1]]");
   assert.equal(result.hits.length, 1);
   assert.equal(result.hits[0].source, "glossary");

@@ -7,6 +7,7 @@
 
 import type { EntityKind, Hit } from "./anonymize.ts";
 import type { DocumentEntity } from "./document-model.ts";
+import { generateUniqueFake } from "./faker.ts";
 
 export type EntityDecision = {
   /** false keeps the original value in clear. */
@@ -15,6 +16,8 @@ export type EntityDecision = {
   replacement?: string;
   /** Reclassifies the entity without changing its stable token key. */
   kind?: EntityKind;
+  /** True when `replacement` was generated for `kind`, not typed by the reviewer. */
+  autoReplacement?: boolean;
 };
 
 export const CATEGORY_LABELS: Record<EntityKind, string> = {
@@ -59,12 +62,21 @@ export function replacementFor(
   return custom ? custom : hit.token;
 }
 
-/** Next unused `[[KIND_n]]` token for a category. */
+/** Next unused `[[KIND_n]]` token for a category (legacy placeholder mode). */
 export function defaultTokenForKind(kind: EntityKind, used: Iterable<string>): string {
   const taken = new Set(used);
   let n = 1;
   while (taken.has(`[[${kind}_${n}]]`)) n += 1;
   return `[[${kind}_${n}]]`;
+}
+
+/** Next unused realistic fake for a reclassified entity. */
+export function defaultReplacementForKind(
+  kind: EntityKind,
+  value: string,
+  used: Iterable<string>,
+): string {
+  return generateUniqueFake(kind, value, new Set(used));
 }
 
 export function disabledTokens(decisions: DecisionMap): string[] {

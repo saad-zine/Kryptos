@@ -20,6 +20,8 @@ export type AnonymizeDocumentOptions = {
   strict?: boolean;
   threshold?: number;
   groq?: GroqConfig | null;
+  /** Pure-LLM mode: Groq only, skipping the local model, rules and glossary. */
+  groqOnly?: boolean;
   signal?: AbortSignal;
   disabled?: string[];
   prior?: Hit[];
@@ -93,6 +95,7 @@ export async function anonymizeAnalyzedDocument(
     const bundle = await detectPii(pageText, {
       threshold,
       groq: options.groq,
+      groqOnly: options.groqOnly,
       signal: options.signal,
     });
     if (options.signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
@@ -108,6 +111,7 @@ export async function anonymizeAnalyzedDocument(
       strict,
       bundle.entities,
       options.suppressed ?? [],
+      { rules: !options.groqOnly },
     );
     prior = result.hits;
     // Keep only hits whose token appears in this page's copy and whose value

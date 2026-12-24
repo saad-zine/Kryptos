@@ -68,9 +68,11 @@ test("suppressed values stay in clear while other PII is still masked", () => {
   const visibleTokens = result.hits
     .map((hit) => hit.token)
     .filter((token) => result.text.includes(token));
-  assert.ok(visibleTokens.some((token) => token.startsWith("[[PHONE_")));
-  assert.ok(!visibleTokens.some((token) => token.startsWith("[[EMAIL_")));
-  assert.ok(!visibleTokens.some((token) => token.startsWith("[[PERSON_")));
+  const phone = result.hits.find((hit) => hit.kind === "PHONE");
+  assert.ok(phone);
+  assert.ok(visibleTokens.includes(phone.token));
+  assert.equal(visibleTokens.some((token) => token.includes("Atlas Conseil")), false);
+  assert.equal(visibleTokens.some((token) => token.includes("nour@example.test")), false);
   // The same value under a different casing is also suppressed.
   const again = anonymize("Atlas is here.", [], true, [], ["atlas"]);
   assert.equal(again.text, "Atlas is here.");

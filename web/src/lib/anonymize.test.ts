@@ -330,3 +330,29 @@ test("PR expanded named-entity and address rules fold into canonical kinds", () 
   // All-caps headings must not become loose person spans.
   assert.deepEqual(anonymize("NOT REAL DATA - SENTINEL VALUES").hits, []);
 });
+
+test("pure-LLM mode disables every deterministic rule", () => {
+  const text =
+    "Email amina.benali@example.ma, carte 4242 4242 4242 4242, et Amina Benali.";
+  const start = text.indexOf("Amina Benali");
+  const span = {
+    start,
+    end: start + "Amina Benali".length,
+    kind: "PERSON" as const,
+    score: 0.95,
+    source: "groq" as const,
+  };
+  const pure = anonymize(text, [], true, [span], [], { rules: false });
+  assert.deepEqual(
+    pure.hits.map((h) => [h.kind, h.value, h.source]),
+    [["PERSON", "Amina Benali", "groq"]],
+  );
+  assert.equal(pure.text.includes("amina.benali@example.ma"), true);
+  assert.equal(pure.text.includes("4242 4242 4242 4242"), true);
+  // Strict mode is a rule too: it must not add capitalised words.
+  assert.deepEqual(anonymize("Atlas is here.", [], true, [], [], { rules: false }).hits, []);
+  // Default rules still catch the email and card alongside model spans.
+  const withRules = anonymize(text, [], false, [span]);
+  assert.ok(withRules.hits.some((h) => h.kind === "EMAIL"));
+  assert.ok(withRules.hits.some((h) => h.kind === "CARD"));
+});

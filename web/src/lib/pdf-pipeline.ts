@@ -9,7 +9,7 @@ import {
   type Rect,
   type TextSpan,
 } from "@/lib/document-model";
-import { detectImageFaceRegions } from "@/lib/document-image";
+import { detectCanvasFaceRegions, detectImageFaceRegions } from "@/lib/document-image";
 import { analyzePdf, type AnalyzedPdf } from "@/lib/pdf-analyzer";
 import { ocrImageWords, ocrPdfPage } from "@/lib/ocr-geometry";
 import { buildPageTextMap, type PageTextMap } from "./page-text.ts";
@@ -87,13 +87,32 @@ function needsOcr(page: DocumentPage): boolean {
   if (page.kind === "mixed") {
     // A digital page with a large photo/scanned insert can contain text that
     // is not in the embedded text layer. Small icons and logos are skipped.
+    // Face regions added later must not count as embedded-image area.
     const imageArea = page.images.reduce(
-      (sum, image) => sum + image.rect.width * image.rect.height,
+      (sum, image) =>
+        image.kind === "image" ? sum + image.rect.width * image.rect.height : sum,
       0,
     );
     return imageArea >= 0.12;
   }
   return false;
+}
+
+const OCR_RENDER_SCALE = 2;
+// Lower than OCR: enough pixels for passport/CV photos while keeping a
+// whole-document face pass fast on long PDFs.
+const FACE_SCAN_SCALE = 1.5;
+
+async function renderPageCanvas(
+  pdfPage: PdfRenderPage,
+  scale: number,
+): Promise<HTMLCanvasElement> {
+  const viewport = pdfPage.getViewport({ scale });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil(viewport.width));
+  canvas.height = Math.max(1, Math.ceil(viewport.height));
+  await pdfPage.render({ canvas, viewport }).promise;
+  return canvas;
 }
 
 function dedupeOcr(embedded: TextSpan[], ocr: TextSpan[]): TextSpan[] {
@@ -191,51 +210,74 @@ export async function analyzePdfFiles(
         text: analyzedPage.text,
         images: analyzedPage.images,
       };
+      const wantsOcr = needsOcr(page);
+      const pageNumber = analyzedPage.index + 1;
 
-      if (needsOcr(page)) {
-        options.onProgress?.({
-          stage: "rendering",
-          page: analyzedPage.index + 1,
-          pages: analyzed.pageCount,
-        });
-        const pdfPage = await pdf.getPage(analyzedPage.index + 1);
-        const viewport = pdfPage.getViewport({ scale: 2 });
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.ceil(viewport.width));
-        canvas.height = Math.max(1, Math.ceil(viewport.height));
-        await pdfPage.render({ canvas, viewport }).promise;
+      options.onProgress?.({
+        stage: "rendering",
+        page: pageNumber,
+        pages: analyzed.pageCount,
+      });
 
-        options.onProgress?.({
-          stage: "recognizing",
-          page: analyzedPage.index + 1,
-          pages: analyzed.pageCount,
-        });
-        const ocr = await ocrPdfPage(canvas, {
-          lang: options.lang,
-          signal: options.signal,
-          onProgress: (progress) =>
+      let pdfPage: PdfRenderPage | null = null;
+      try {
+        pdfPage = await pdf.getPage(pageNumber);
+        const canvas = await renderPageCanvas(
+          pdfPage,
+          wantsOcr ? OCR_RENDER_SCALE : FACE_SCAN_SCALE,
+        );
+        try {
+          if (wantsOcr) {
             options.onProgress?.({
               stage: "recognizing",
-              page: analyzedPage.index + 1,
+              page: pageNumber,
               pages: analyzed.pageCount,
-              progress: progress.progress,
-            }),
-        });
-        const ocrSpans: TextSpan[] = ocr.words
-          .filter((word) => word.text.trim())
-          .map((word) => ({
-            text: word.text,
-            rect: rectFromBbox(word.bbox, canvas.width, canvas.height),
-            source: "ocr" as const,
-            confidence: word.confidence,
-          }));
-        const fresh = dedupeOcr(page.text, ocrSpans);
-        page.text = [...page.text, ...fresh];
-        if (page.kind === "digital" && fresh.length > 0) page.kind = "mixed";
-        if (page.kind === "image" && fresh.length > 0) page.kind = "scanned";
-        if (page.kind === "scanned" && fresh.length === 0) page.kind = "image";
-        pdfPage.cleanup?.();
+            });
+            const ocr = await ocrPdfPage(canvas, {
+              lang: options.lang,
+              signal: options.signal,
+              onProgress: (progress) =>
+                options.onProgress?.({
+                  stage: "recognizing",
+                  page: pageNumber,
+                  pages: analyzed.pageCount,
+                  progress: progress.progress,
+                }),
+            });
+            const ocrSpans: TextSpan[] = ocr.words
+              .filter((word) => word.text.trim())
+              .map((word) => ({
+                text: word.text,
+                rect: rectFromBbox(word.bbox, canvas.width, canvas.height),
+                source: "ocr" as const,
+                confidence: word.confidence,
+              }));
+            const fresh = dedupeOcr(page.text, ocrSpans);
+            page.text = [...page.text, ...fresh];
+            if (page.kind === "digital" && fresh.length > 0) page.kind = "mixed";
+            if (page.kind === "image" && fresh.length > 0) page.kind = "scanned";
+            if (page.kind === "scanned" && fresh.length === 0) page.kind = "image";
+          }
+
+          // Face detection runs on the rendered page for both digital and
+          // scanned PDFs. It is best-effort and never blocks text analysis.
+          if (!options.signal?.aborted) {
+            const faces = await detectCanvasFaceRegions(canvas);
+            if (faces.length > 0) page.images = [...page.images, ...faces];
+          }
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      } catch (error) {
+        // Rasterizing for face scanning must not fail a page that already has
+        // usable embedded text; OCR pages still surface render/OCR errors.
+        if (wantsOcr) throw error;
+      } finally {
+        pdfPage?.cleanup?.();
       }
+
+      if (options.signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
 
       const map = buildPageTextMap(page.text);
       const plain = map.text;

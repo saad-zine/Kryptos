@@ -26,9 +26,11 @@ export function GroqPanel({
   const apiKey = useVault((s) => s.anonymizeGroqKey);
   const model = useVault((s) => s.anonymizeGroqModel);
   const enabled = useVault((s) => s.anonymizeGroqEnabled);
+  const only = useVault((s) => s.anonymizeGroqOnly);
   const setApiKey = useVault((s) => s.setAnonymizeGroqKey);
   const setModel = useVault((s) => s.setAnonymizeGroqModel);
   const setEnabled = useVault((s) => s.setAnonymizeGroqEnabled);
+  const setOnly = useVault((s) => s.setAnonymizeGroqOnly);
 
   const ready = configuredGroq(enabled, apiKey, model) !== null;
 
@@ -41,7 +43,7 @@ export function GroqPanel({
         <Zap className="size-3.5 shrink-0" aria-hidden />
         <span className="font-bold text-fg">Groq</span>
         <span className="truncate text-faint">
-          {enabled ? (ready ? model || "on" : "add a key") : "optional"}
+          {enabled ? (ready ? `${only ? "pure · " : ""}${model}` : "add a key") : "optional"}
         </span>
         <span
           aria-hidden
@@ -60,7 +62,7 @@ export function GroqPanel({
                   Groq detector
                 </span>
                 <span className="truncate text-[11px] text-faint">
-                  {enabled ? (ready ? model : "add a key") : "off"}
+                  {enabled ? (ready ? (only ? `pure LLM · ${model}` : model) : "add a key") : "off"}
                 </span>
               </div>
 
@@ -108,8 +110,27 @@ export function GroqPanel({
 
               <div className="flex items-center justify-between gap-3 border-t border-line/60 pt-3">
                 <span className="text-[12px] text-muted">Use Groq for detection</span>
-                <Switch checked={enabled} onCheckedChange={setEnabled} label="Use Groq for detection" />
+                <Switch
+                  checked={enabled}
+                  onCheckedChange={(value: boolean) => {
+                    setEnabled(value);
+                    if (!value) setOnly(false);
+                  }}
+                  label="Use Groq for detection"
+                />
               </div>
+
+              {enabled && (
+                <div className="flex items-start justify-between gap-3">
+                  <span className="flex flex-col">
+                    <span className="text-[12px] text-muted">Pure LLM mode</span>
+                    <span className="text-[10.5px] leading-snug text-faint">
+                      Groq only — no local model, regex rules or glossary
+                    </span>
+                  </span>
+                  <Switch checked={only} onCheckedChange={setOnly} label="Pure LLM mode" />
+                </div>
+              )}
 
               <p className="flex items-center gap-1.5 text-[10.5px] text-faint">
                 <ShieldCheck className="size-3 shrink-0" aria-hidden />

@@ -1,15 +1,17 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --color-bg: #090909;
-  --color-surface: #0e0e0e;
-  --color-raised: #1c1c1c;
-  --color-line: #262626;
-  --color-fg: #f4f4f4;
-  --color-muted: #8d8d8d;
-  --color-muted-foreground: #8d8d8d;
-  --color-faint: #5a5a5a;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-serif: var(--font-sans);
+  --color-bg: #08080a;
+  --color-surface: #111113;
+  --color-raised: #1b1b1e;
+  --color-line: #232327;
+  --color-fg: #f4f4f5;
+  --color-muted: #909098;
+  --color-muted-foreground: #909098;
+  --color-faint: #5e5e66;
   /* Theme accent. The token keeps its historic `lime` name because utilities reference it. */
   --color-lime: #c8ff00;
   --color-ink: #101910;
@@ -99,14 +101,14 @@
 
 .light {
   color-scheme: light;
-  --color-bg: #f4f4f1;
+  --color-bg: #eeeeea;
   --color-surface: #fbfbf9;
-  --color-raised: #ecece7;
-  --color-line: #deded8;
+  --color-raised: #e5e5e0;
+  --color-line: #dcdbda;
   --color-fg: #171714;
-  --color-muted: #6a6a62;
-  --color-muted-foreground: #6a6a62;
-  --color-faint: #9c9c93;
+  --color-muted: #66665f;
+  --color-muted-foreground: #66665f;
+  --color-faint: #98988f;
   --color-lime: #171714;
   --color-ink: #ffffff;
   --color-danger: #b3402f;
@@ -155,7 +157,10 @@
     background: var(--color-bg);
     color: var(--color-fg);
     font-family: var(--font-sans);
+    letter-spacing: -0.011em;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   ::selection {

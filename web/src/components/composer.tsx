@@ -121,6 +121,7 @@ export function Composer({ onSend, busy, conversationAutoAnonymize }: {
             state.anonymizeGroqKey,
             state.anonymizeGroqModel,
           ),
+          groqOnly: state.anonymizeGroqEnabled && state.anonymizeGroqOnly,
         });
         if (!previewActiveRef.current) return null;
         setAttachments((prev) =>

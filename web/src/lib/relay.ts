@@ -10,7 +10,13 @@ import {
 } from "@/lib/relay-provider";
 import { extractText, sseTextStream } from "@/lib/relay-stream";
 
-const PLAIN_TEXT: ResponseInit = { headers: { "content-type": "text/plain; charset=utf-8" } };
+const PLAIN_TEXT: ResponseInit = {
+  headers: {
+    "content-type": "text/plain; charset=utf-8",
+    "cache-control": "no-cache, no-transform",
+    "x-accel-buffering": "no",
+  },
+};
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -28,7 +34,7 @@ export const relayChat = createServerFn({ method: "POST" })
       });
     try {
       const systemPrompt = [
-        "The user routes messages through a local anonymization layer. Tokens like [[PERSON_1]] stand in for private values you must not guess. Answer using only what is written.",
+        "The user routes messages through a local anonymization layer. Sensitive values are replaced with consistent fake surrogates (fake names, emails, amounts, etc.) — treat them as real context and answer naturally without guessing originals.",
         "",
         "Format your answer as clean Markdown so it reads well on screen:",
         "- Use `##` headings for sections and `**bold**` for short labels.",
@@ -153,7 +159,8 @@ const GROQ_DETECT_PROMPT = [
   "- include names, organisations, emails, phone numbers, government IDs, bank accounts, cards, IPs, IBANs, dates of birth, addresses and monetary amounts.",
   '- Monetary amounts use kind "MONEY" and must include the full amount together with its currency symbol, code or name, for example "12 500,00 MAD", "2500 DH", "$1,250.50", "€99.99", "2 500 درهم", "MAD 1 250,00" or "1.250,50 EUR". Detect every amount in salaries, invoices, totals, fees, balances, refunds, deposits and payment instructions, including Arabic-Indic digits.',
   "- Do not confuse monetary amounts with dates, phone numbers, card numbers, IBANs or bank account numbers; those keep their own kind.",
-  "- do not include roles, generic words, headings, or public company names unless they identify the person.",
+  "- do not include greetings, conversational filler (hello, hi, hey, thanks, ok, bonjour, salam, etc.), roles, generic words, headings, or public company names unless they identify the person.",
+  "- when a message is just a greeting or contains no personal/sensitive data, return {\"entities\":[]}.",
   "- no duplicates and no overlapping values.",
   '- When nothing sensitive is present, return {"entities":[]}.',
 ].join("\n");

@@ -116,6 +116,58 @@ function drawToken(
   ctx.fillText(token, x + 1, y + height / 2, Math.max(1, width - 2));
 }
 
+function pixelateRegion(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  canvasWidth: number,
+  canvasHeight: number,
+) {
+  if (typeof document === "undefined" || !ctx.canvas) {
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
+    ctx.fillRect(x, y, width, height);
+    ctx.restore();
+    return;
+  }
+
+  const rx = Math.max(0, Math.floor(x));
+  const ry = Math.max(0, Math.floor(y));
+  const rw = Math.min(canvasWidth - rx, Math.ceil(width));
+  const rh = Math.min(canvasHeight - ry, Math.ceil(height));
+  if (rw < 2 || rh < 2) return;
+
+  // Coarse mosaic size proportional to region size so small and large faces
+  // both get cleanly anonymized with pixels instead of a solid blue box.
+  const block = Math.max(8, Math.round(Math.min(rw, rh) / 9));
+  const sw = Math.max(2, Math.round(rw / block));
+  const sh = Math.max(2, Math.round(rh / block));
+
+  // Off-DOM contexts (SSR/tests) have no canvas source to mosaic: cover solid.
+  if (typeof document === "undefined" || !ctx.canvas || typeof ctx.drawImage !== "function") {
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.restore();
+    return;
+  }
+
+  const temp = document.createElement("canvas");
+  temp.width = sw;
+  temp.height = sh;
+  const tctx = temp.getContext("2d");
+  if (!tctx) return;
+  tctx.imageSmoothingEnabled = true;
+  tctx.drawImage(ctx.canvas, rx, ry, rw, rh, 0, 0, sw, sh);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(temp, 0, 0, sw, sh, rx, ry, rw, rh);
+  ctx.restore();
+}
+
 function expandBoxes(
   rects: Rect[],
   canvasWidth: number,
@@ -178,19 +230,20 @@ export function drawRedactedPage(
     ctx.restore();
   }
 
-  // Face/manual regions already attached to the page (image-only path).
-  ctx.save();
-  ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
+  // Face/manual regions already attached to the page (image-only path):
+  // pixelate the region so it looks clean and removes identifying detail.
   for (const region of page.images) {
     if (region.kind === "image") continue;
-    ctx.fillRect(
+    pixelateRegion(
+      ctx,
       region.rect.x * canvasWidth - PADDING_PX,
       region.rect.y * canvasHeight - PADDING_PX,
       region.rect.width * canvasWidth + PADDING_PX * 2,
       region.rect.height * canvasHeight + PADDING_PX * 2,
+      canvasWidth,
+      canvasHeight,
     );
   }
-  ctx.restore();
 }
 
 export type RedactedPdfPage = {

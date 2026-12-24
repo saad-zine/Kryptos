@@ -61,6 +61,24 @@ export async function detectImageFaceRegions(source: Blob): Promise<ImageRegion[
   }
 }
 
+/**
+ * Best-effort local face detection on an already-rendered page canvas. PDF
+ * pages are rasterized once so the same face geometry covers review, export
+ * and thumbnails. Failures never block analysis; the user can still use the
+ * optional Python service or review the page visually.
+ */
+export async function detectCanvasFaceRegions(
+  canvas: HTMLCanvasElement,
+): Promise<ImageRegion[]> {
+  if (typeof window === "undefined" || typeof document === "undefined") return [];
+  try {
+    const detections = await detectFaces(canvas);
+    return faceRegionsFromDetections(detections, canvas.width, canvas.height);
+  } catch {
+    return [];
+  }
+}
+
 export function createManualRegion(
   rect: Rect,
   existing: ImageRegion[] = [],

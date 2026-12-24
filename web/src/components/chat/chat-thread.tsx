@@ -9,7 +9,6 @@ import { MarkCopy, MarkFileText, MarkResend } from "@/components/marks";
 import { CollapsibleText } from "@/components/chat/collapsible-text";
 import { renderAiContent, renderInlineMarkdown } from "@/lib/ai";
 import { highlightTerms, segments, type Hit } from "@/lib/anonymize";
-import { describeLeaks } from "@/lib/leak";
 import type { ChatStage } from "@/lib/stages";
 import { formatSize } from "@/lib/files";
 import type { ChatMessage } from "@/lib/store";
@@ -117,22 +116,27 @@ export function ChatThread({
         }
 
         // Assistant reply: green marks show where a protected value (or its
-        // token) sits in the answer, so the substitution is visible, not hidden.
+        // fake surrogate) sits in the answer, so the substitution is visible, not hidden.
         const shown = reveal ? m.content : (m.masked ?? m.content);
         const marks = m.hits ? highlightTerms(shown, m.hits, reveal ? "values" : "tokens") : [];
+        const isStreaming = m.id === streamingId;
+        const bubbleMotion = enter(!isFresh(m.id));
         return (
           <ConversationBubble key={m.id} id={m.id} align="start" variant="ghost" sentAt={time(m.at)}>
-            <ConversationContent className="p-0" render={<motion.div {...enter(!isFresh(m.id))} />}>
+            <ConversationContent
+              className="p-0"
+              render={
+                <motion.div
+                  {...bubbleMotion}
+                  layout={isStreaming ? false : bubbleMotion.layout}
+                />
+              }
+            >
               {m.held && <div className="mb-1 text-[11px] opacity-60">Held locally</div>}
               <div className="flex flex-col gap-2">
-                <div className={m.id === streamingId ? "t-stream" : undefined}>
+                <div className={isStreaming ? "t-stream" : undefined}>
                   {renderAiContent(shown, marks)}
                 </div>
-                {m.leaks && (
-                  <p className="text-[11px] text-faint">
-                    <span className="text-lime">anonymization audit</span> · {describeLeaks(m.leaks)}
-                  </p>
-                )}
                 <button
                   type="button"
                   onClick={() => copy(m.id, reveal ? (m.masked ?? m.content) : m.content)}
@@ -223,8 +227,8 @@ function uniqueHits(hits: Hit[]) {
 }
 
 /**
- * Masked prompt text: placeholders are rendered verbatim (markdown would read
- * `_1` as emphasis) and tinted so the user sees exactly what replaced what.
+ * Masked prompt text: fake replacements are rendered verbatim and tinted so
+ * the user sees exactly what replaced what.
  */
 function TokenText({ text, hits }: { text: string; hits: Hit[] }) {
   return (

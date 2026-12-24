@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Bot } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   Area,
@@ -14,6 +15,8 @@ import { MarkBlur, MarkIncognito } from "@/components/marks";
 import type { Activity } from "@/lib/store";
 import type { Hit, EntityKind } from "@/lib/anonymize";
 import { useVault } from "@/lib/store";
+
+const DASH_EASE = [0.22, 1, 0.36, 1] as const;
 
 export const Route = createFileRoute("/dashboard")({ component: Dashboard });
 
@@ -30,6 +33,7 @@ function Dashboard() {
   const activity = useVault((s) => s.activity);
   const ledger = useVault((s) => s.ledger);
   const [range, setRange] = useState<RangeKey>("30");
+  const reduceMotion = useReducedMotion() ?? false;
   const active = RANGES.find((r) => r.key === range) ?? RANGES[2];
 
   const cutoff = useMemo(() => Date.now() - active.days * 86_400_000, [active.days]);
@@ -60,11 +64,20 @@ function Dashboard() {
   const msgDelta = delta(series.map((s) => s.messages));
   const passes = documentCount + messageCount;
 
+  const fadeUp = (delay: number) =>
+    reduceMotion
+      ? {}
+      : {
+          initial: { opacity: 0, y: 10 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.34, delay, ease: DASH_EASE },
+        };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="nice-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl px-6 py-8 md:px-10">
-          <div className="flex items-center justify-between gap-3">
+          <motion.div {...fadeUp(0)} className="flex items-center justify-between gap-3">
             <h1 className="text-lg font-medium tracking-tight">Dashboard</h1>
             <Link
               to="/anonymize"
@@ -72,9 +85,13 @@ function Dashboard() {
             >
               New pass
             </Link>
-          </div>
+          </motion.div>
 
-          <nav aria-label="Quick actions" className="mt-4 grid gap-3 sm:grid-cols-3">
+          <motion.nav
+            {...fadeUp(0.05)}
+            aria-label="Quick actions"
+            className="mt-4 grid gap-3 sm:grid-cols-3"
+          >
             <QuickAction
               to="/anonymize"
               icon={<MarkIncognito className="size-4.5" />}
@@ -93,9 +110,9 @@ function Dashboard() {
               title="Private chat"
               note="Your own key · details stay on device"
             />
-          </nav>
+          </motion.nav>
 
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          <motion.div {...fadeUp(0.09)} className="mt-4 flex flex-wrap items-center gap-1.5">
             {RANGES.map((r) => (
               <button
                 key={r.key}
@@ -108,15 +125,16 @@ function Dashboard() {
                 {r.label}
               </button>
             ))}
-          </div>
+          </motion.div>
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <motion.div {...fadeUp(0.13)} className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Kpi
               label="Entities anonymized"
               value={entities.toLocaleString()}
               note={`across ${kinds.length} entity types`}
               delta={entityDelta}
               points={series.map((s) => s.entities)}
+              reduceMotion={reduceMotion}
             />
             <Kpi
               label="Documents anonymized"
@@ -124,6 +142,7 @@ function Dashboard() {
               note="text files and pastes"
               delta={docDelta}
               points={series.map((s) => s.documents)}
+              reduceMotion={reduceMotion}
             />
             <Kpi
               label="Messages protected"
@@ -131,6 +150,7 @@ function Dashboard() {
               note="via your own model key"
               delta={msgDelta}
               points={series.map((s) => s.messages)}
+              reduceMotion={reduceMotion}
             />
             <Kpi
               label="Kinds in the ledger"
@@ -138,11 +158,12 @@ function Dashboard() {
               note="person, email, phone…"
               delta={null}
               points={series.map((s) => s.entities)}
+              reduceMotion={reduceMotion}
             />
-          </div>
+          </motion.div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
-            <section className="rounded-xl border border-line/70 bg-surface/60 p-4">
+          <motion.div {...fadeUp(0.18)} className="mt-4 grid gap-4 lg:grid-cols-[1.5fr_1fr]">
+            <section className="rounded-xl border border-line/70 bg-surface/60 p-4 transition-all duration-200 hover:border-line hover:bg-surface">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-medium">Anonymization details</h2>
                 <span className="text-[11px] text-faint">{active.label}</span>
@@ -181,7 +202,7 @@ function Dashboard() {
               </div>
             </section>
 
-            <section className="rounded-xl border border-line/70 bg-surface/60 p-4">
+            <section className="rounded-xl border border-line/70 bg-surface/60 p-4 transition-all duration-200 hover:border-line hover:bg-surface">
               <h2 className="text-sm font-medium">Ledger breakdown</h2>
               <ul className="mt-3 space-y-2.5">
                 {kinds.slice(0, 7).map((k) => {
@@ -202,9 +223,12 @@ function Dashboard() {
                 <span className="text-fg tabular-nums">{entities.toLocaleString()}</span>
               </div>
             </section>
-          </div>
+          </motion.div>
 
-          <section className="mt-4 rounded-xl border border-line/70 bg-surface/60 p-4 md:p-5">
+          <motion.section
+            {...fadeUp(0.24)}
+            className="mt-4 rounded-xl border border-line/70 bg-surface/60 p-4 transition-all duration-200 hover:border-line hover:bg-surface md:p-5"
+          >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <h2 className="text-sm font-medium">Overview</h2>
               <span className="text-[11px] text-faint">
@@ -263,11 +287,13 @@ function Dashboard() {
                     stroke="var(--color-fg)"
                     strokeWidth={1.5}
                     fill="url(#dashFill)"
+                    isAnimationActive={!reduceMotion}
+                    animationDuration={650}
                   />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
-          </section>
+          </motion.section>
         </div>
       </div>
     </div>
@@ -288,7 +314,7 @@ function QuickAction({
   return (
     <Link
       to={to}
-      className="group flex items-center gap-3 rounded-xl border border-line/70 bg-surface/60 px-4 py-3.5 transition-colors hover:border-lime/50 hover:bg-surface"
+      className="group flex items-center gap-3 rounded-xl border border-line/70 bg-surface/60 px-4 py-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-lime/50 hover:bg-surface"
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-raised text-fg transition-colors group-hover:text-lime">
         {icon}
@@ -307,27 +333,33 @@ function Kpi({
   note,
   delta,
   points,
+  reduceMotion,
 }: {
   label: string;
   value: string;
   note: string;
   delta: number | null;
   points: number[];
+  reduceMotion: boolean;
 }) {
   return (
-    <article className="rounded-xl border border-line/70 bg-surface/60 px-4 py-4">
+    <article className="group rounded-xl border border-line/70 bg-surface/60 px-4 py-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-lime/40 hover:bg-surface hover:shadow-[0_12px_32px_-20px_rgba(200,255,0,0.22)]">
       <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-        <span>{label}</span>
+        <span className="transition-colors group-hover:text-fg">{label}</span>
         {delta !== null && (
-          <span className="text-faint">
+          <span className="text-faint tabular-nums">
             {delta >= 0 ? "+" : ""}
             {delta.toFixed(1)}%
           </span>
         )}
       </div>
       <div className="mt-3 flex items-end justify-between gap-3">
-        <div className="text-2xl tracking-tight">{value}</div>
-        <Spark points={points} />
+        <div className="text-2xl tracking-tight tabular-nums transition-transform duration-200 group-hover:translate-x-0.5">
+          {value}
+        </div>
+        <span className="transition-colors duration-200 group-hover:text-lime">
+          <Spark points={points} reduceMotion={reduceMotion} />
+        </span>
       </div>
       <p className="mt-2 text-[11px] text-faint">{note}</p>
     </article>
@@ -367,12 +399,12 @@ function Stat({
   return (
     <div className={`rounded-lg px-4 py-3 ${highlight ? "bg-raised" : ""}`}>
       <div className="text-[11px] text-faint">{label}</div>
-      <div className="mt-1 text-2xl tracking-tight">{value.toLocaleString()}</div>
+      <div className="mt-1 text-2xl tracking-tight tabular-nums">{value.toLocaleString()}</div>
     </div>
   );
 }
 
-function Spark({ points }: { points: number[] }) {
+function Spark({ points, reduceMotion }: { points: number[]; reduceMotion: boolean }) {
   const width = 88;
   const height = 28;
   const max = Math.max(1, ...points);
@@ -386,7 +418,15 @@ function Spark({ points }: { points: number[] }) {
     .join(" ");
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="h-7 w-20 text-muted" aria-hidden>
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <motion.path
+        d={d}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        initial={reduceMotion ? false : { pathLength: 0, opacity: 0.4 }}
+        animate={{ pathLength: 1, opacity: 1 }}
+        transition={{ duration: 0.65, ease: DASH_EASE }}
+      />
     </svg>
   );
 }
@@ -453,10 +493,10 @@ function bucketMonths(activity: Activity[], months: number): Bucket[] {
       entities: hits.reduce((sum, a) => sum + a.entities, 0),
       documents: hits.filter((a) => a.kind === "document").length,
       messages: hits.filter((a) => a.kind === "chat").length,
-    label,
-    axis: label,
-    full: label,
-    today: i === 0,
+      label,
+      axis: label,
+      full: label,
+      today: i === 0,
     });
   }
   return rows;

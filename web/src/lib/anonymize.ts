@@ -1,3 +1,5 @@
+import { generateUniqueFake } from "./faker.ts";
+
 export const ENTITY_KINDS = [
   "PERSON",
   "ORG",
@@ -577,14 +579,30 @@ function collect(
   }
 }
 
+export type AnonymizeOptions = {
+  strategy?: "fake" | "placeholder";
+  /** Run the deterministic regex/checksum/name/strict rules. Off for pure-LLM mode. */
+  rules?: boolean;
+};
+
 export function anonymize(
   text: string,
   prior: Hit[] = [],
   strict = false,
   ner: NerSpan[] = [],
   suppressedValues: readonly string[] = [],
+  strategyOrOptions: "fake" | "placeholder" | AnonymizeOptions = "fake",
 ): { text: string; hits: Hit[] } {
+  const options: AnonymizeOptions =
+    typeof strategyOrOptions === "string" ? { strategy: strategyOrOptions } : strategyOrOptions;
+  const strategy = options.strategy ?? "fake";
+  const rules = options.rules !== false;
   const suppressed = new Set(suppressedValues.map(suppressionKey).filter(Boolean));
+  const ignoredChatWords = new Set([
+    "hi", "hey", "hello", "heya", "yo", "sup", "ok", "okay", "yes", "no",
+    "yeah", "yep", "nope", "thanks", "thank you", "please", "sorry", "bye",
+    "bonjour", "bonsoir", "salut", "coucou", "merci", "salam", "marhaba", "ahlan",
+  ]);
 
   // Model spans first, longest-first so a full address beats a stray number
   // inside it.
@@ -595,6 +613,7 @@ export function anonymize(
     if (span.start < 0 || span.end <= span.start || span.end > text.length) continue;
     const value = text.slice(span.start, span.end);
     if (!value.trim()) continue;
+    if (ignoredChatWords.has(suppressionKey(value))) continue;
     if (suppressed.has(suppressionKey(value))) continue;
     if (overlaps(modelSpans, span.start, span.end)) continue;
     modelSpans.push({
@@ -609,35 +628,37 @@ export function anonymize(
 
   // Deterministic patterns for identifiers that have a fixed shape.
   const regexSpans: Span[] = [];
-  for (const rule of RULES) collect(text, rule, regexSpans, suppressed);
-  collect(text, { kind: "ORG", re: ORG_SUFFIX }, regexSpans, suppressed);
+  if (rules) {
+    for (const rule of RULES) collect(text, rule, regexSpans, suppressed);
+    collect(text, { kind: "ORG", re: ORG_SUFFIX }, regexSpans, suppressed);
 
-  NAME.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = NAME.exec(text))) {
-    const value = m[0];
-    const first = value.split(/\s+/)[0] ?? "";
-    if (STOP.has(first) || suppressed.has(suppressionKey(value))) {
-      NAME.lastIndex = m.index + first.length;
-      continue;
+    NAME.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = NAME.exec(text))) {
+      const value = m[0];
+      const first = value.split(/\s+/)[0] ?? "";
+      if (STOP.has(first) || suppressed.has(suppressionKey(value))) {
+        NAME.lastIndex = m.index + first.length;
+        continue;
+      }
+      if (overlaps(regexSpans, m.index, m.index + value.length)) continue;
+      const kind: EntityKind = /(?:Clinic|Hospital|Bank|University|Labs|Studio)$/.test(value)
+        ? "ORG"
+        : "PERSON";
+      regexSpans.push({ start: m.index, end: m.index + value.length, value, kind, source: "regex" });
     }
-    if (overlaps(regexSpans, m.index, m.index + value.length)) continue;
-    const kind: EntityKind = /(?:Clinic|Hospital|Bank|University|Labs|Studio)$/.test(value)
-      ? "ORG"
-      : "PERSON";
-    regexSpans.push({ start: m.index, end: m.index + value.length, value, kind, source: "regex" });
-  }
 
-  // Without a model, strict mode also masks capitalised single words; with one,
-  // that pass would only add noise (it flags any "Card", "Internal", ...).
-  if (strict && ner.length === 0) {
-    const one = /(?<![\p{L}])[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}]{3,}(?![\p{L}])/gu;
-    let hit: RegExpExecArray | null;
-    while ((hit = one.exec(text))) {
-      const value = hit[0];
-      if (STOP.has(value) || suppressed.has(suppressionKey(value))) continue;
-      if (overlaps(regexSpans, hit.index, hit.index + value.length)) continue;
-      regexSpans.push({ start: hit.index, end: hit.index + value.length, value, kind: "PERSON", source: "regex" });
+    // Without a model, strict mode also masks capitalised single words; with one,
+    // that pass would only add noise (it flags any "Card", "Internal", ...).
+    if (strict && ner.length === 0) {
+      const one = /(?<![\p{L}])[A-Z\u00C0-\u00D6\u00D8-\u00DE][\p{L}]{3,}(?![\p{L}])/gu;
+      let hit: RegExpExecArray | null;
+      while ((hit = one.exec(text))) {
+        const value = hit[0];
+        if (STOP.has(value) || suppressed.has(suppressionKey(value))) continue;
+        if (overlaps(regexSpans, hit.index, hit.index + value.length)) continue;
+        regexSpans.push({ start: hit.index, end: hit.index + value.length, value, kind: "PERSON", source: "regex" });
+      }
     }
   }
 
@@ -680,10 +701,14 @@ export function anonymize(
   const byValue = new Map<string, Hit>();
   const counts: Partial<Record<EntityKind, number>> = {};
   const usedTokens = new Set<string>();
+  const avoid = new Set<string>();
   for (const h of prior) {
+    if (ignoredChatWords.has(suppressionKey(h.value))) continue;
     const key = `${h.kind}:${h.value}`;
     const tokenSeen = usedTokens.has(h.token);
     usedTokens.add(h.token);
+    avoid.add(h.token);
+    if (h.value) avoid.add(h.value);
     const n = Number(h.token.match(/_(\d+)\]\]$/)?.[1] ?? 0);
     counts[h.kind] = Math.max(counts[h.kind] ?? 0, n);
     // A corrupted/old ledger entry can share a token with another value.
@@ -699,14 +724,22 @@ export function anonymize(
     const key = `${span.kind}:${span.value}`;
     let hit = byValue.get(key);
     if (!hit) {
-      let n = (counts[span.kind] ?? 0) + 1;
-      let token = `[[${span.kind}_${n}]]`;
-      while (usedTokens.has(token)) {
-        n += 1;
+      let token: string;
+      if (strategy === "fake") {
+        // Realistic surrogates (e.g. "Amara Okafor") instead of [[PERSON_1]].
+        token = generateUniqueFake(span.kind, span.value, avoid, text);
+        avoid.add(token);
+        usedTokens.add(token);
+      } else {
+        let n = (counts[span.kind] ?? 0) + 1;
         token = `[[${span.kind}_${n}]]`;
+        while (usedTokens.has(token)) {
+          n += 1;
+          token = `[[${span.kind}_${n}]]`;
+        }
+        counts[span.kind] = n;
+        usedTokens.add(token);
       }
-      counts[span.kind] = n;
-      usedTokens.add(token);
       hit = {
         kind: span.kind,
         value: span.value,

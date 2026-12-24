@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   FileDown,
+  FileInput,
   FileText,
   History,
   Image as ImageIcon,
@@ -16,7 +17,6 @@ import {
   ScanFace,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Type,
   Upload,
@@ -51,7 +51,7 @@ import {
   applyDecisionsToEntities,
   applyDecisionsToText,
   decisionFor,
-  defaultTokenForKind,
+  defaultReplacementForKind,
   disabledTokens,
   effectiveKind,
   isRedacted,
@@ -139,6 +139,8 @@ type AnonymizeRun = {
   phase: RunPhase;
   /** Values suppressed at scan time; snapshot so in-run keeps stay reviewable. */
   suppressed?: string[];
+  /** Run was detected with Groq only (no regex rules, glossary or local model). */
+  groqOnly?: boolean;
   document?: DocumentRun;
 };
 
@@ -167,6 +169,11 @@ function countOccurrences(text: string, needle: string) {
   return text.split(needle).length - 1;
 }
 
+function detectionDetail(hasGroq: boolean, pureLlm: boolean) {
+  if (pureLlm) return "Pure LLM · Groq only";
+  return hasGroq ? "Rules, local model and Groq" : "Rules and local model";
+}
+
 function Anonymize() {
   const [source, setSource] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -186,6 +193,7 @@ function Anonymize() {
   const groqKey = useVault((s) => s.anonymizeGroqKey);
   const groqModel = useVault((s) => s.anonymizeGroqModel);
   const groqEnabled = useVault((s) => s.anonymizeGroqEnabled);
+  const groqOnlySetting = useVault((s) => s.anonymizeGroqOnly);
   const glossary = useVault((s) => s.glossary);
   const suppressed = useVault((s) => s.suppressed);
 
@@ -225,6 +233,7 @@ function Anonymize() {
 
   const groqConfig = configuredGroq(groqEnabled, groqKey, groqModel);
   const groqReady = groqConfig !== null;
+  const groqOnly = groqEnabled && groqOnlySetting;
 
   useEffect(() => {
     if (groqReady) {
@@ -324,7 +333,7 @@ function Anonymize() {
   }, [tab, retention, refreshHistory]);
 
   // Mask one page copy the way the export does: redacted values become their
-  // label (custom replacement or token), kept values stay as written.
+  // label (custom replacement or fake), kept values stay as written.
   function maskedPageText(pageText: string, entities: DocumentEntity[], decisions: DecisionMap) {
     let text = pageText;
     for (const entity of entities) {
@@ -479,6 +488,7 @@ function Anonymize() {
       state.anonymizeGroqKey,
       state.anonymizeGroqModel,
     );
+    const pureLlm = state.anonymizeGroqEnabled && state.anonymizeGroqOnly;
     setAnalyzing(true);
     setRun(null);
     setDecisions({});
@@ -490,12 +500,13 @@ function Anonymize() {
     setExportProgress(null);
     setProgress({
       step: "detecting",
-      detail: groq ? "Rules, local model and Groq" : "Rules and local model",
+      detail: detectionDetail(Boolean(groq), pureLlm),
     });
     try {
       const bundle = await detectPii(text, {
         threshold: activeThreshold,
         groq,
+        groqOnly: pureLlm,
         signal: controller.signal,
       });
       if (seq !== runSeq.current || controller.signal.aborted) return;
@@ -506,6 +517,7 @@ function Anonymize() {
         ner: bundle,
         phase: "done",
         suppressed: suppressedSnapshot,
+        groqOnly: pureLlm,
       });
       setService(bundle.online ? "online" : "offline");
     } catch (err) {
@@ -544,6 +556,7 @@ function Anonymize() {
       state.anonymizeGroqKey,
       state.anonymizeGroqModel,
     );
+    const pureLlm = state.anonymizeGroqEnabled && state.anonymizeGroqOnly;
     setFile(target);
     setFileName(target.name);
     setFileSize(target.size);
@@ -602,12 +615,13 @@ function Anonymize() {
         if (seq !== runSeq.current || controller.signal.aborted) return;
         setProgress({
           step: "detecting",
-          detail: groq ? "Rules, local model and Groq" : "Rules and local model",
+          detail: detectionDetail(Boolean(groq), pureLlm),
         });
         const detected = await anonymizeAnalyzedDocument(analysis, {
           strict: state.strict,
           threshold: activeThreshold,
           groq,
+          groqOnly: pureLlm,
           signal: controller.signal,
           prior: useVault.getState().ledger,
           suppressed: suppressedSnapshot,
@@ -634,6 +648,7 @@ function Anonymize() {
           strict: state.strict,
           ner: null,
           phase: "done",
+          groqOnly: pureLlm,
           document: {
             analysis,
             output,
@@ -648,11 +663,12 @@ function Anonymize() {
         if (seq !== runSeq.current || controller.signal.aborted) return;
         setProgress({
           step: "detecting",
-          detail: groq ? "Rules, local model and Groq" : "Rules and local model",
+          detail: detectionDetail(Boolean(groq), pureLlm),
         });
         const bundle = await detectPii(text, {
           threshold: activeThreshold,
           groq,
+          groqOnly: pureLlm,
           signal: controller.signal,
         });
         if (seq !== runSeq.current || controller.signal.aborted) return;
@@ -664,6 +680,7 @@ function Anonymize() {
           ner: bundle,
           phase: "done",
           suppressed: suppressedSnapshot,
+          groqOnly: pureLlm,
         });
         setService(bundle.online ? "online" : "offline");
       }
@@ -709,6 +726,7 @@ function Anonymize() {
       state.anonymizeGroqKey,
       state.anonymizeGroqModel,
     );
+    const pureLlm = state.anonymizeGroqEnabled && state.anonymizeGroqOnly;
     cancelPending();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -719,9 +737,7 @@ function Anonymize() {
       step: "detecting",
       detail: documentRun
         ? "Re-scanning pages"
-        : groq
-          ? "Rules, local model and Groq"
-          : "Rules and local model",
+        : detectionDetail(Boolean(groq), pureLlm),
     });
     try {
       if (documentRun) {
@@ -729,6 +745,7 @@ function Anonymize() {
           strict: state.strict,
           threshold: activeThreshold,
           groq,
+          groqOnly: pureLlm,
           signal: controller.signal,
           prior: useVault.getState().ledger,
           suppressed: suppressedSnapshot,
@@ -746,6 +763,7 @@ function Anonymize() {
           ...baseRun,
           threshold: activeThreshold,
           strict: state.strict,
+          groqOnly: pureLlm,
           document: {
             ...documentRun,
             output: detected.pageOutputs.join("\n\n"),
@@ -758,6 +776,7 @@ function Anonymize() {
         const bundle = await detectPii(source, {
           threshold: activeThreshold,
           groq,
+          groqOnly: pureLlm,
           signal: controller.signal,
         });
         if (seq !== runSeq.current || controller.signal.aborted) return;
@@ -768,6 +787,7 @@ function Anonymize() {
           ner: bundle,
           phase: "done",
           suppressed: suppressedSnapshot,
+          groqOnly: pureLlm,
         });
         setService(bundle.online ? "online" : "offline");
       }
@@ -838,6 +858,7 @@ function Anonymize() {
               strict,
               activeRun.ner?.entities ?? [],
               activeRun.suppressed ?? [],
+              { rules: !activeRun.groqOnly },
             )
         : null,
     [activeRun, ledger, source, strict],
@@ -887,8 +908,7 @@ function Anonymize() {
     for (const entity of reviewEntities) {
       const decision = decisionFor(decisions, entity.token);
       if (decision.redact === false) ignoreValues.push(entity.value);
-      const replacement = decision.replacement?.trim();
-      if (replacement) ignoreLabels.push(replacement);
+      else ignoreLabels.push(replacementFor(entity, decision));
     }
     return scanResidualRisk(reviewedText, { ignoreValues, ignoreLabels });
   }, [activeRun, reviewedText, reviewEntities, decisions]);
@@ -900,7 +920,10 @@ function Anonymize() {
   const redactedHits = localHits.filter((hit) => isRedacted(decisions, hit.token));
   const totalMs = activeRun?.ner?.ms ?? 0;
   const settingsChanged = Boolean(
-    activeRun && (activeRun.threshold !== threshold || activeRun.strict !== strict),
+    activeRun &&
+      (activeRun.threshold !== threshold ||
+        activeRun.strict !== strict ||
+        Boolean(activeRun.groqOnly) !== groqOnly),
   );
   const busy = analyzing || rendering || saving;
   const faceCount = documentRun
@@ -924,7 +947,12 @@ function Anonymize() {
       const base = decisionFor(current, token);
       const next = { ...base, ...patch };
       const clean: EntityDecision = { redact: next.redact !== false };
-      if (next.replacement?.trim()) clean.replacement = next.replacement;
+      if (next.replacement?.trim()) {
+        clean.replacement = next.replacement;
+        if (patch.replacement === undefined && next.autoReplacement) {
+          clean.autoReplacement = true;
+        }
+      }
       if (next.kind) clean.kind = next.kind;
       const copy = { ...current };
       if (clean.redact && !clean.replacement && !clean.kind) delete copy[token];
@@ -959,11 +987,12 @@ function Anonymize() {
       if (currentKind === kind) return current;
       const replacement = base.replacement?.trim();
       const generatedForPrevious = base.kind
-        ? new RegExp(`^\\[\\[${base.kind}_\\d+\\]\\]$`).test(replacement ?? "")
+        ? Boolean(base.autoReplacement) ||
+          new RegExp(`^\\[\\[${base.kind}_\\d+\\]\\]$`).test(replacement ?? "")
         : false;
-      const wasDefault =
-        !replacement || replacement === token || generatedForPrevious;
+      const wasDefault = !replacement || replacement === token || generatedForPrevious;
       let nextReplacement = base.replacement;
+      let autoReplacement = false;
       if (wasDefault) {
         if (kind === entity.kind) {
           nextReplacement = token;
@@ -974,11 +1003,13 @@ function Anonymize() {
             const decision = current[item.token];
             if (decision?.replacement) used.add(decision.replacement);
           }
-          nextReplacement = defaultTokenForKind(kind, used);
+          nextReplacement = defaultReplacementForKind(kind, entity.value, used);
+          autoReplacement = nextReplacement !== token;
         }
       }
       const decision: EntityDecision = { redact: base.redact !== false };
       if (nextReplacement && nextReplacement !== token) decision.replacement = nextReplacement;
+      if (autoReplacement) decision.autoReplacement = true;
       if (kind !== entity.kind) decision.kind = kind;
       const copy = { ...current };
       if (decision.redact && !decision.replacement && !decision.kind) delete copy[token];
@@ -1351,20 +1382,66 @@ function Anonymize() {
                 </button>
                 {workspaceAdvancedOpen && (
                   <div className="space-y-4 border-t border-line/60 px-4 py-4 md:px-5">
-                    <div className="flex items-center gap-2 text-[11px] text-muted">
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          service === "online" ? "bg-lime" : service === "offline" ? "bg-faint" : "bg-faint animate-pulse",
-                        )}
-                      />
-                      {documentRun
-                        ? "Pages read on this device"
-                        : activeRun?.ner?.online
-                          ? `Local model · ${activeRun.ner.model}`
-                          : "Rules only · local model offline"}
-                      {totalMs > 0 && <span className="text-faint">· {Math.round(totalMs)} ms</span>}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 text-[11px] text-muted">
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            groqOnly
+                              ? groqReady
+                                ? "bg-lime"
+                                : "bg-faint"
+                              : service === "online"
+                                ? "bg-lime"
+                                : service === "offline"
+                                  ? "bg-faint"
+                                  : "bg-faint animate-pulse",
+                          )}
+                        />
+                        {groqOnly
+                          ? groqReady
+                            ? "Pure LLM · Groq only (no local model or rules)"
+                            : "Pure LLM · add a Groq key"
+                          : documentRun
+                            ? "Pages read on this device"
+                            : activeRun?.ner?.online
+                              ? `Active · ${activeRun.ner.model}`
+                              : "Rules only · local model offline"}
+                        {totalMs > 0 && <span className="text-faint">· {Math.round(totalMs)} ms</span>}
+                      </div>
+                      {activeRun && reviewEntities.length > 0 && (() => {
+                        const counts = new Map<string, number>();
+                        for (const entity of reviewEntities) {
+                          const key = entity.source ?? "regex";
+                          counts.set(key, (counts.get(key) ?? 0) + 1);
+                        }
+                        const label: Record<string, string> = {
+                          model: "Local model",
+                          groq: "Groq",
+                          regex: "Rules",
+                          glossary: "Glossary",
+                        };
+                        return (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {[...counts.entries()].map(([src, count]) => (
+                              <span
+                                key={src}
+                                className="inline-flex items-center gap-1 rounded-full border border-line/80 bg-raised px-2 py-0.5 text-[10px] font-medium text-muted"
+                              >
+                                <span
+                                  className={cn(
+                                    "size-1.5 rounded-full",
+                                    src === "model" || src === "groq" ? "bg-lime" : "bg-faint",
+                                  )}
+                                />
+                                {label[src] ?? src}
+                                <span className="tabular-nums text-fg">{count}</span>
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="space-y-3">
@@ -1738,16 +1815,16 @@ function Anonymize() {
                 className="flex min-h-[58vh] flex-col items-center justify-center border-b border-line/60 px-5 py-10 md:px-8 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-b-0"
               >
                 <div className="w-full max-w-xl">
-            <h1 className="text-center text-2xl font-medium tracking-tight text-fg md:text-3xl">
+            <h1 className="text-center font-sans text-2xl font-semibold tracking-[-0.025em] text-fg md:text-3xl">
               Clean it before it leaves.
             </h1>
-            <p className="mx-auto mt-2 max-w-md text-center text-[13px] leading-relaxed text-muted">
+            <p className="mx-auto mt-2 max-w-md text-center text-[13px] leading-relaxed tracking-[-0.01em] text-muted">
               Paste text or drop a file — names, numbers and addresses are replaced locally.
             </p>
 
             <div
-              className={`mt-6 rounded-2xl border bg-surface/70 p-2 shadow-[0_28px_90px_-52px_rgba(0,0,0,0.95)] transition-colors ${
-                dragOver ? "border-lime/50" : "border-line/80"
+              className={`mt-6 rounded-2xl border bg-raised p-2 shadow-[0_14px_40px_-20px_rgba(0,0,0,0.65)] transition-colors focus-within:border-line ${
+                dragOver ? "border-lime/60" : "border-line"
               }`}
             >
               {file && (
@@ -1805,7 +1882,7 @@ function Anonymize() {
                     type="button"
                     onClick={() => picker.current?.click()}
                     aria-label="Attach a file"
-                    className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised/70 hover:text-fg"
+                    className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-bg hover:text-fg"
                   >
                     <Paperclip className="size-4" aria-hidden />
                   </button>
@@ -1815,16 +1892,16 @@ function Anonymize() {
                     type="button"
                     onClick={loadSample}
                     aria-label="Load a sample"
-                    className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised/70 hover:text-fg"
+                    className="flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-bg hover:text-fg"
                   >
-                    <Sparkles className="size-4" aria-hidden />
+                    <FileInput className="size-4" aria-hidden />
                   </button>
                 </Tooltip>
 
                 <div className="ml-auto flex items-center gap-1.5">
                   <Popover open={advancedOpen} onOpenChange={setAdvancedOpen}>
                     <PopoverTrigger
-                      className="relative flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-raised/70 hover:text-fg data-[open=true]:bg-raised/70 data-[open=true]:text-fg"
+                      className="relative flex size-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-bg hover:text-fg data-[open=true]:bg-bg data-[open=true]:text-fg"
                       ariaLabel="Detection options"
                     >
                       <SlidersHorizontal className="size-4" aria-hidden />
@@ -1843,18 +1920,26 @@ function Anonymize() {
                               aria-hidden
                               className={cn(
                                 "size-1.5 rounded-full",
-                                service === "online"
-                                  ? "bg-lime"
-                                  : service === "offline"
-                                    ? "bg-faint"
-                                    : "bg-faint animate-pulse",
+                                groqOnly
+                                  ? groqReady
+                                    ? "bg-lime"
+                                    : "bg-faint"
+                                  : service === "online"
+                                    ? "bg-lime"
+                                    : service === "offline"
+                                      ? "bg-faint"
+                                      : "bg-faint animate-pulse",
                               )}
                             />
-                            {service === "online"
-                              ? "Local model online"
-                              : service === "offline"
-                                ? "Local model offline — rules still run"
-                                : "Checking local model…"}
+                            {groqOnly
+                              ? groqReady
+                                ? "Pure LLM · Groq only (no local model or rules)"
+                                : "Pure LLM · add a Groq key"
+                              : service === "online"
+                                ? "Local model online"
+                                : service === "offline"
+                                  ? "Local model offline — rules still run"
+                                  : "Checking local model…"}
                           </div>
 
                           <div className="mt-3 space-y-3">

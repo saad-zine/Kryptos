@@ -48,8 +48,11 @@ There are three categories of network calls:
      path.
    - **Optional Groq detector** sends the source text of a pass (up to 24,000
      characters) plus the Groq API key to Groq through the same relay
-     (`relayGroqDetect`). Longer documents stay on the local model. The detector
-     finds spans; the browser masks them locally with tokens.
+     (`relayGroqDetect`). In combined mode longer documents stay on the local
+     model; in **Pure LLM mode** only Groq runs (no local model, regex/checksum
+     rules or glossary) and Groq errors are shown instead of silently falling
+     back. The detector finds spans; the browser masks them locally with tokens
+     or fakes.
    - **Model discovery** sends the selected provider's API key and base URL to
      the provider's `/models` endpoint through the relay.
    - **Built-in provider SDK calls** do not exist; all provider traffic goes
@@ -86,18 +89,21 @@ the serverless relay necessarily processes the request payload in memory.
   detected spans are mapped through character offsets to boxes
   (`web/src/lib/page-text.ts`, `web/src/lib/document-detect.ts`) and covered with
   opaque patches plus the replacement token.
-- **Faces and manual boxes are rendered into the same pass** for image documents
-  (`web/src/lib/document-image.ts`, `web/src/components/anonymize/image-review.tsx`).
-  Face detection is best-effort and never blocks OCR/export; manual boxes let the
-  reviewer cover anything missed.
+- **Faces and manual boxes are rendered into the same pass** for image and PDF
+  documents (`web/src/lib/document-image.ts`, `web/src/lib/pdf-pipeline.ts`,
+  `web/src/lib/document-render.ts`). Each PDF page is rasterized once during
+  analysis for local MediaPipe face detection, and the detected regions are
+  covered in both review and export. Face detection is best-effort and never
+  blocks OCR/export; manual boxes let the reviewer cover anything missed on
+  single-image documents (PDF manual boxes are not offered).
 
 ## Threats and mitigations
 
 | Threat | Mitigation | Residual risk / limitation |
 | --- | --- | --- |
 | Provider receives PII in chat | Text/attachments are masked with stable tokens before `buildWire`; a missing/empty `masked` copy never falls back to raw content (`web/src/lib/chat-wire.ts`); reply audit scans tokens | Detection is not perfect; user must review previews. Repeated values share tokens (pseudonymization, not full anonymity). Context can still re-identify someone. |
-| Provider receives PII through Groq detection | Off by default; explicit key + toggle; source text is the point of that opt-in; long documents skipped | When enabled, the document text intentionally leaves the machine to Groq (through the relay). |
-| Hidden PDF text / metadata / annotations / attachments leak | Output is raster-only, rebuilt from scratch; sentinel tests inspect raw bytes and parsed metadata | Redaction only covers reviewed/detected regions; missed PII remains visible in the raster. PDF face detection/manual boxes are not yet offered per PDF page. |
+| Provider receives PII through Groq detection | Off by default; explicit key + toggle; source text is the point of that opt-in; long documents skipped in combined mode; Pure LLM mode sends only to Groq and never falls back to rules | When enabled, the document text intentionally leaves the machine to Groq (through the relay). Pure LLM mode removes the local regex/checksum safety net, so review its findings before export. |
+| Hidden PDF text / metadata / annotations / attachments leak | Output is raster-only, rebuilt from scratch; sentinel tests inspect raw bytes and parsed metadata | Redaction only covers reviewed/detected regions; missed PII or missed faces remain visible in the raster. PDF manual boxes are not offered per page. |
 | Source EXIF/GPS leaks in images | Canvas re-encode drops source metadata; tests cover rendered-output drawing and PDF assembly | Downstream tools can add their own metadata after export. |
 | Raw values in local storage / ledger / OCR cache | Originals opt-in only; history sanitizer strips values/text; ledger capped and deduped; cache accepts model URLs only | `kryptos-vault` still stores API keys and chat/ledger originals in plain browser storage. Anyone with local profile access, an extension, or XSS on the origin can read them. Use a dedicated browser profile and clear site data when done. |
 | Error logs / validation responses echo document text | FastAPI validation handler strips `input`/`ctx`/`url`; no service logging of text; relay errors are readable summaries | Upstream providers may echo content in their own errors; the relay surfaces sanitized/readable error text, but users should not paste raw error payloads publicly. Hosting access logs may retain metadata. |
@@ -146,8 +152,10 @@ privacy tests and the Python test suite (`.github/workflows/ci.yml`).
 
 - PII detection is heuristic + model-based; review previews before export or
   sending. Manual boxes cover what automated detection misses on images.
-- Face detection/regions and manual boxes apply to single-image documents; PDF
-  pages still rely on OCR text redaction and should be visually reviewed.
+- Face detection on PDFs runs best-effort on each rendered page; faces that are
+  too small, occluded or missed by the model stay in the raster, and manual boxes
+  are only offered on single-image documents. Review PDF pages visually before
+  export.
 - The Python local model and Tesseract/MediaPipe assets are downloaded separately;
   the first run needs network access unless those caches exist.
 - The HTML-to-PDF/selectable-text output is intentionally not shipped yet; see

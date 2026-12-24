@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PDFDocument } from "pdf-lib";
-import { anonymize, applySelection, restore, type Hit } from "./anonymize.ts";
+import { anonymize, applySelection, restore, validateLuhn, type Hit } from "./anonymize.ts";
 import { buildWire } from "./chat-wire.ts";
 import type {
   DocumentEntity,
@@ -45,22 +45,31 @@ function assertNoSentinels(value: string, surface: string) {
 test("pasted-text anonymize, per-token toggles and restore stay local", () => {
   const first = anonymize(NOTE);
   assertNoSentinels(first.text, "masked text");
-  assert.ok(first.text.includes("[[EMAIL_1]]"));
-  assert.ok(first.text.includes("[[CARD_1]]"));
-  assert.ok(first.text.includes("[[IBAN_1]]"));
+  const emailHit = first.hits.find((hit) => hit.value === manifest.sentinels.email);
+  const cardHit = first.hits.find((hit) => hit.value === manifest.sentinels.card);
+  const ibanHit = first.hits.find((hit) => hit.value === manifest.sentinels.iban);
+  const addressHit = first.hits.find(
+    (hit) => hit.kind === "ADDRESS" && first.text.includes(`Address: ${hit.token}`),
+  );
+  assert.ok(emailHit && cardHit && ibanHit && addressHit);
+  assert.ok(first.text.includes(emailHit.token));
+  assert.ok(first.text.includes(cardHit.token));
+  assert.ok(first.text.includes(ibanHit.token));
   // Filters must not chain across newlines and eat the next label.
-  assert.ok(first.text.includes("Address: [[ADDRESS_1]]"));
+  assert.ok(first.text.includes(`Address: ${addressHit.token}`));
+  assert.equal(first.text.includes("[[EMAIL_"), false, "defaults to realistic fakes");
+  assert.match(
+    emailHit.token,
+    /@(?:example\.(?:com|org|net)|mail\.example|inbox\.example)$/,
+  );
+  assert.equal(validateLuhn(cardHit.token), true, "fake card stays Luhn-valid");
 
-  // Re-running with the ledger keeps every value on its existing token.
+  // Re-running with the ledger keeps every value on its existing surrogate.
   const second = anonymize(NOTE, first.hits);
   assert.equal(second.text, first.text);
 
-  const email = first.hits.find((hit) => hit.value === manifest.sentinels.email);
-  const card = first.hits.find((hit) => hit.value === manifest.sentinels.card);
-  assert.ok(email && card);
-
-  // Switching one token off restores only that value; everything else stays masked.
-  const selected = applySelection(first.text, first.hits, [email.token]);
+  // Switching one surrogate off restores only that value; everything else stays masked.
+  const selected = applySelection(first.text, first.hits, [emailHit.token]);
   assert.ok(selected.includes(manifest.sentinels.email));
   assert.ok(!selected.includes(manifest.sentinels.card));
   assert.ok(!selected.includes(manifest.sentinels.iban));
@@ -99,7 +108,8 @@ test("provider wire messages and attachments never fall back to raw content", ()
   assert.ok(withFiles.length > 0);
   const serialized = JSON.stringify(withFiles);
   assertNoSentinels(serialized, "provider request");
-  assert.ok(serialized.includes("[[EMAIL_1]]"));
+  const fakeEmail = masked.hits.find((hit) => hit.value === manifest.sentinels.email);
+  assert.ok(fakeEmail && serialized.includes(fakeEmail.token));
 
   // An explicitly empty masked copy means "nothing to send", never the raw copy.
   const emptyMasked = buildWire(

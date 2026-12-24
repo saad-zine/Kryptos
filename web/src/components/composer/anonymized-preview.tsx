@@ -7,7 +7,7 @@ import { useVault, type Attachment } from "@/lib/store";
 
 /**
  * Live before-send review for attachments. Every detected value is a toggle:
- * leave it on to replace it with a token, switch it off to keep it in clear.
+ * leave it on to substitute a realistic fake, switch it off to keep it in clear.
  * Image attachments also get a face-blur switch backed by local detection.
  */
 export function AnonymizedPreview({
@@ -165,7 +165,7 @@ function ReadyPreview({
   );
 }
 
-/** Tokenized text with the surviving replacements marked green. */
+/** Masked text with the surviving fake replacements marked green. */
 function MaskedTokens({ text, hits }: { text: string; hits: Hit[] }) {
   const parts = useMemo(() => segments(text, hits, "tokens"), [text, hits]);
   return (

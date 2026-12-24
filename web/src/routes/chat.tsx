@@ -93,11 +93,15 @@ function Relay() {
   }, []);
 
   // Auto-scroll to the newest message whenever the conversation changes.
+  // Jump directly during streaming so smooth scrolling doesn't restart every frame.
   useEffect(() => {
     if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
+      messagesEndRef.current.scrollIntoView({
+        behavior: streamingId ? "auto" : "smooth",
+        block: "end",
+      });
     }
-  }, [messages]);
+  }, [messages, streamingId]);
 
   // Messages already in the thread when it opens render in place; only new ones animate in.
   const conversationKey = incognito ? "__incognito__" : thread?.id || "__draft__";

@@ -47,17 +47,24 @@ export function useChatSend(session: SendSession) {
   const groqEnabled = useVault((s) => s.anonymizeGroqEnabled);
   const groqKey = useVault((s) => s.anonymizeGroqKey);
   const groqModel = useVault((s) => s.anonymizeGroqModel);
+  const groqOnlySetting = useVault((s) => s.anonymizeGroqOnly);
   const groqConfig = configuredGroq(groqEnabled, groqKey, groqModel);
   const groqReady = groqConfig !== null;
+  const groqOnly = groqEnabled && groqOnlySetting;
 
-  /** Detect with the local model and/or Groq, then mask. Regex is the fallback. */
+  /** Detect with the configured detector(s), then mask. Pure LLM skips rules and local. */
   async function maskText(
     source: string,
     prior: Hit[],
     strict: boolean,
     threshold: number,
   ): Promise<MaskResult> {
-    return detectAndMask(source, prior, { strict, threshold, groq: groqConfig });
+    return detectAndMask(source, prior, {
+      strict,
+      threshold,
+      groq: groqConfig,
+      groqOnly,
+    });
   }
 
   function patchStage(id: string, patch: Partial<ChatStage>) {
@@ -112,21 +119,30 @@ export function useChatSend(session: SendSession) {
         ...prev,
         {
           id: "detect",
-          label: groqReady
-            ? "Scanning PII with Groq"
-            : "Scanning PII with the fine-tuned model",
+          label: groqOnly
+            ? "Scanning PII with Groq (pure LLM)"
+            : groqReady
+              ? "Scanning PII with Groq"
+              : "Scanning PII with the fine-tuned model",
           state: "run",
         },
       ]);
     }
 
     if (maskPrompt && prompt) {
-      const outcome = await maskText(
-        prompt,
-        [...state.ledger, ...previewHits],
-        state.strict,
-        state.threshold,
-      );
+      let outcome: MaskResult;
+      try {
+        outcome = await maskText(
+          prompt,
+          [...state.ledger, ...previewHits],
+          state.strict,
+          state.threshold,
+        );
+      } catch (err) {
+        setStages([]);
+        setError(err instanceof Error ? err.message : "Could not anonymize that message.");
+        return;
+      }
       promptMasked = outcome.text;
       promptHits = outcome.hits.filter((h) => prompt.includes(h.value));
       promptEntities += outcome.entities;
@@ -157,7 +173,14 @@ export function useChatSend(session: SendSession) {
         usedPreview = true;
         continue;
       }
-      const outcome = await maskText(file.text, knownHits, state.strict, state.threshold);
+      let outcome: MaskResult;
+      try {
+        outcome = await maskText(file.text, knownHits, state.strict, state.threshold);
+      } catch (err) {
+        setStages([]);
+        setError(err instanceof Error ? err.message : "Could not anonymize that message.");
+        return;
+      }
       const hits = outcome.hits.filter((h) => file.text.includes(h.value));
       for (const hit of hits) {
         if (knownHits.some((h) => h.token === hit.token && h.value === hit.value)) continue;
@@ -197,9 +220,9 @@ export function useChatSend(session: SendSession) {
         ...prev,
         {
           id: "tokenize",
-          label: "Replacing values with tokens",
+          label: "Replacing values with fakes",
           state: "done",
-          detail: `${allHits.length} ${allHits.length === 1 ? "token" : "tokens"}`,
+          detail: `${allHits.length} ${allHits.length === 1 ? "surrogate" : "surrogates"}`,
         },
       ]);
     }
