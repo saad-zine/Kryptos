@@ -12,7 +12,8 @@ __pycache__/
 .pytest_cache
 .ruff_cache
 tests/
-training/
+training/*
+!training/model_v2
 docs/
 *.pdf
 *.traineddata
