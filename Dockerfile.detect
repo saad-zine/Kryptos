@@ -1,0 +1,23 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    KRYPTOS_HOST=0.0.0.0 \
+    KRYPTOS_PORT=8123 \
+    KRYPTOS_MODEL_DIR=/app/training/model_v2
+
+WORKDIR /app
+
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+COPY training/model_v2 ./training/model_v2
+
+# CPU-only PyTorch keeps the image compact for Azure Container Apps.
+RUN pip install --upgrade pip \
+    && pip install torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install ".[api]"
+
+EXPOSE 8123
+
+CMD ["python", "-m", "anonymizer.service"]
