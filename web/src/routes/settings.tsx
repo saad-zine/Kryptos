@@ -614,7 +614,7 @@ function SettingsPage() {
           <section id="appearance" className="scroll-mt-6 pt-12">
             <h2 className="text-xl tracking-tight text-fg">Appearance</h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              Choose the secondary color for dark mode. Pick the signal that feels right for your
+              Choose the secondary color for Kryptos. Pick the signal that feels right for your
               workspace.
             </p>
             <ThemeCards />

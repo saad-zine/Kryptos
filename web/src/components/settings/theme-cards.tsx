@@ -7,7 +7,7 @@ export function ThemeCards() {
 
   return (
     <fieldset className="mt-4">
-      <legend className="sr-only">Dark-mode accent</legend>
+      <legend className="sr-only">Accent color</legend>
       <div className="grid gap-3 sm:grid-cols-3">
         {ACCENT_THEMES.map((theme) => {
           const selected = active === theme.id;
@@ -20,7 +20,7 @@ export function ThemeCards() {
             >
               <input
                 type="radio"
-                name="dark-accent"
+                name="accent"
                 value={theme.id}
                 checked={selected}
                 aria-label={`${theme.name}: ${theme.note}`}
@@ -127,8 +127,8 @@ export function ThemeCards() {
         })}
       </div>
       <p className="mt-3 text-[11px] leading-relaxed text-faint">
-        Accent colors apply in dark mode across highlights, focus rings, and masked tokens.
-        Selection is saved on this device.
+        Accent colors apply in light and dark mode across highlights, focus rings, and masked
+        tokens. Selection is saved on this device.
       </p>
     </fieldset>
   );

@@ -109,7 +109,8 @@
   --color-muted: #66665f;
   --color-muted-foreground: #66665f;
   --color-faint: #98988f;
-  --color-lime: #171714;
+  /* Light-mode accents are deepened so text and controls keep AA contrast on light surfaces. */
+  --color-lime: #3f6b00;
   --color-ink: #ffffff;
   --color-danger: #b3402f;
   --bubble-sent: #e4e4dd;
@@ -117,6 +118,14 @@
   --bubble-sent-hover: #dadad2;
   --bubble-received: #efefe9;
   --bubble-received-foreground: #171714;
+}
+
+.light[data-accent="cyan"] {
+  --color-lime: #006b7a;
+}
+
+.light[data-accent="violet"] {
+  --color-lime: #5a3fc0;
 }
 
 .light ::selection {

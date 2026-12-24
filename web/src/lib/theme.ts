@@ -12,7 +12,7 @@ export type AccentPreset = {
   ink: string;
 };
 
-/** Curated accent colors for dark mode. Light mode keeps its ink palette. */
+/** Curated accent colors for dark mode and their deepened light-mode counterparts. */
 export const ACCENT_THEMES: readonly AccentPreset[] = [
   {
     id: "lime",
