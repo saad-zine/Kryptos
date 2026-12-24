@@ -1,5 +1,10 @@
 # Kryptos
 
+**Live:** [kryptosai.vercel.app](https://kryptosai.vercel.app)
+
+Some things are meant to stay yours. Kryptos quietly finds the personal details hiding in your text, chats and documents and masks them before they travel, so you can share the work without sharing the person behind it. No drama, no data trail: just a calm, local-first wall between your private life and the models you use.
+
+
 > **CV / portfolio write-up:** [docs/PROJECT_REPORT.md](docs/PROJECT_REPORT.md) — full project report with measured results, product strategy and monetization plan.
 
 Local-first chat wall and document anonymizer. Paste text or upload a PDF/image, review detected PII, then download an anonymized copy. The fine-tuned detector, OCR, face detection, redaction and history run on your machine. Network calls happen only for model/WASM asset downloads and when you deliberately configure a provider or Groq key. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for the full data-flow map and retention rules.
