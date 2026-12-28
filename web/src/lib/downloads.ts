@@ -8,7 +8,7 @@
 export type DesktopOS = "windows" | "macos" | "linux";
 
 export const DESKTOP_VERSION = "1.0.0";
-export const GITHUB_REPO = "https://github.com/Seddzz/Nemo";
+export const GITHUB_REPO = "https://github.com/saad-zine/Kryptos";
 export const RELEASES_LATEST = `${GITHUB_REPO}/releases/latest`;
 export const RELEASES_PAGE = `${GITHUB_REPO}/releases`;
 

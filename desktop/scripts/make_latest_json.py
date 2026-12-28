@@ -1,7 +1,7 @@
 """Write the update-feed JSON published next to the Kryptos Local installers.
 
 The desktop shell polls
-``https://github.com/Seddzz/Nemo/releases/latest/download/latest.json`` once
+``https://github.com/saad-zine/Kryptos/releases/latest/download/latest.json`` once
 the app is ready and offers a link when ``version`` is newer than the running
 build. Installers keep stable asset names (``Kryptos-Setup.exe``, ``Kryptos.dmg``,
 ``Kryptos.AppImage``) so ``releases/latest/download/<asset>`` always resolves to
@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TAURI_CONF = ROOT / "desktop" / "src-tauri" / "tauri.conf.json"
-DEFAULT_REPO = "Seddzz/Nemo"
+DEFAULT_REPO = "saad-zine/Kryptos"
 PLATFORM_ASSETS = {
     "windows-x86_64": "Kryptos-Setup.exe",
     "darwin-aarch64": "Kryptos.dmg",

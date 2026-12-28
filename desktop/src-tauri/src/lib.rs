@@ -22,9 +22,9 @@ use tauri_plugin_opener::OpenerExt;
 use engines::{EngineHandle, EngineRuntime, EngineSpawnInfo};
 use models::ModelStatus;
 
-const RELEASES_FALLBACK_URL: &str = "https://github.com/Seddzz/Nemo/releases/latest";
+const RELEASES_FALLBACK_URL: &str = "https://github.com/saad-zine/Kryptos/releases/latest";
 const UPDATE_FEED_URL: &str =
-    "https://github.com/Seddzz/Nemo/releases/latest/download/latest.json";
+    "https://github.com/saad-zine/Kryptos/releases/latest/download/latest.json";
 
 pub struct AppState {
     /// Rejects a second concurrent download.

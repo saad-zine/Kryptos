@@ -31,8 +31,8 @@ Local-first chat wall and document anonymizer. Paste text or upload a PDF/image,
 ### Engine (Python)
 
 ```bash
-git clone https://github.com/Seddzz/Nemo.git
-cd Nemo
+git clone https://github.com/saad-zine/Kryptos.git
+cd Kryptos
 uv sync
 ```
 
@@ -101,7 +101,7 @@ Adding your own provider key in Settings switches the site to unlimited BYOK.
 
 Kryptos Local wraps the same web UI in a Tauri 2 shell with three local Python
 sidecars (`kryptos-detect` :8123, `kryptos-relay` :8124, `kryptos-imaging`
-:8765). Installers are published on [GitHub Releases](https://github.com/Seddzz/Nemo/releases/latest)
+:8765). Installers are published on [GitHub Releases](https://github.com/saad-zine/Kryptos/releases/latest)
 under stable names: `Kryptos-Setup.exe`, `Kryptos.dmg` (Apple silicon) and
 `Kryptos.AppImage` / `.deb` (Linux). The website `/download` page links to them.
 

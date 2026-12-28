@@ -3,8 +3,8 @@
 This document describes where document text, files, API keys and derived data
 can go, which paths stay on the device, which paths use a remote service, and
 how retention and leak regressions are verified. It accompanies issues
-[#95](https://github.com/Seddzz/Nemo/issues/95) and
-[#99](https://github.com/Seddzz/Nemo/issues/99).
+[#95](https://github.com/saad-zine/Kryptos/issues/95) and
+[#99](https://github.com/saad-zine/Kryptos/issues/99).
 
 ## Trust boundaries at a glance
 

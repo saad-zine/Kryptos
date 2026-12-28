@@ -47,7 +47,7 @@ export function DownloadPanel() {
 
   async function copyDev() {
     try {
-      await navigator.clipboard.writeText("git clone https://github.com/Seddzz/Nemo.git && cd Nemo && uv sync");
+      await navigator.clipboard.writeText("git clone https://github.com/saad-zine/Kryptos.git && cd Kryptos && uv sync");
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -121,7 +121,7 @@ export function DownloadPanel() {
           </p>
           <div className="mt-3 flex items-start gap-2 rounded-xl border border-line bg-bg p-3">
             <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-fg">
-              git clone https://github.com/Seddzz/Nemo.git &amp;&amp; cd Nemo &amp;&amp; uv sync
+              git clone https://github.com/saad-zine/Kryptos.git &amp;&amp; cd Kryptos &amp;&amp; uv sync
             </code>
             <button
               type="button"

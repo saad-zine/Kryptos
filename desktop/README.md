@@ -172,7 +172,7 @@ publishes a GitHub Release plus `latest.json`:
 - `Kryptos.dmg` (macOS Apple silicon)
 - `Kryptos.AppImage` (Linux) and `Kryptos.deb`
 - `latest.json` — read by `check_update` from
-  `https://github.com/Seddzz/Nemo/releases/latest/download/latest.json`
+  `https://github.com/saad-zine/Kryptos/releases/latest/download/latest.json`
 
 The update check only links to the release page; there is no in-app download
 or Tauri updater plugin/signing. Bump the version in both
