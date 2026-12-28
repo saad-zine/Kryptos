@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import {
+  Download,
   Info,
   KeyRound,
   Keyboard,
   Loader2,
-  MessageSquare,
   Palette,
   PanelLeft,
   SlidersHorizontal,
@@ -17,6 +18,7 @@ import { ThemeCards } from "@/components/settings/theme-cards";
 import { PROVIDERS, providerInfo, type Provider } from "@/lib/models";
 import { NAV_META, NAV_ORDER_DEFAULT, orderedNav, type NavKey } from "@/lib/nav";
 import { relayModels } from "@/lib/relay";
+import { IS_DESKTOP } from "@/lib/desktop";
 import { prettyShortcut, shortcutFromEvent } from "@/lib/shortcuts";
 import { useVault, type AnonymizeScope, type KeySettings, type ProviderConfig } from "@/lib/store";
 import { HowItWorks } from "@/routes/docs";
@@ -29,7 +31,14 @@ const SCOPES: { id: AnonymizeScope; label: string; note: string }[] = [
   { id: "text", label: "Prompt only", note: "Mask the prompt, leave attached text as written." },
 ];
 
-type SectionID = "api-key" | "shortcuts" | "preferences" | "appearance" | "sidebar" | "how-it-works" | "enterprise";
+type SectionID =
+  | "api-key"
+  | "shortcuts"
+  | "preferences"
+  | "appearance"
+  | "sidebar"
+  | "how-it-works"
+  | "kryptos-local";
 
 const SECTIONS: { id: SectionID; label: string; icon: ComponentType<{ className?: string }> }[] = [
   { id: "api-key", label: "API key", icon: KeyRound },
@@ -38,7 +47,9 @@ const SECTIONS: { id: SectionID; label: string; icon: ComponentType<{ className?
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "sidebar", label: "Sidebar", icon: PanelLeft },
   { id: "how-it-works", label: "How it works", icon: Info },
-  { id: "enterprise", label: "Enterprise", icon: MessageSquare },
+  ...(IS_DESKTOP
+    ? []
+    : [{ id: "kryptos-local" as const, label: "Kryptos Local", icon: Download }]),
 ];
 
 const SECTION_IDS = SECTIONS.map((section) => section.id);
@@ -263,8 +274,9 @@ function SettingsPage() {
               Bring the model you already use
             </h1>
             <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted">
-              The credential stays in this browser. It is sent only when you press Send, and only
-              with the anonymized transcript.
+              {IS_DESKTOP
+                ? "Kryptos Local anonymizes without limits on this computer. Chat runs on the free hosted tier (3 messages per UTC day, no key needed). Adding your own key makes chat unlimited - the credential stays on this computer and is sent only when you press Send, and only with the anonymized transcript."
+                : "The web demo includes 3 free anonymizations and 3 free chat messages per day. Add your own key here to chat without a daily limit - the credential stays in this browser, is sent only when you press Send, and only with the anonymized transcript."}
             </p>
 
             <fieldset className="mt-8">
@@ -676,31 +688,34 @@ function SettingsPage() {
             </div>
           </section>
 
-          <section id="enterprise" className="scroll-mt-6 pt-12">
-            <h2 className="text-xl tracking-tight text-fg">Enterprise</h2>
+          {!IS_DESKTOP && (
+          <section id="kryptos-local" className="scroll-mt-6 pt-12">
+            <h2 className="text-xl tracking-tight text-fg">Kryptos Local</h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              The free plan covers the online workspace: anonymize with local detection and chat with
-              your own key. For teams, the enterprise plan ships a fully local app — no text ever
-              leaves your network. Talk to us to get set up.
+              The hosted web demo gives you 3 free anonymizations and 3 free chat messages a day.
+              Kryptos Local is the free desktop app for Windows, macOS and Linux: the same
+              workspace, no daily limit, no account, and the fine-tuned detector runs on your own
+              machine. Chat with your own key or a local model.
             </p>
             <div className="mt-4 overflow-hidden rounded-xl border border-line">
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
                 <span className="flex-1">
-                  <span className="block text-sm font-bold text-fg">Kryptos for teams</span>
+                  <span className="block text-sm font-bold text-fg">Unlimited · private · free</span>
                   <span className="mt-1 block text-xs leading-relaxed text-muted">
-                    Local deployment · on-prem models · shared workspace · support
+                    Desktop installer · first-run model download (~3.1 GB) · auto-updates
                   </span>
                 </span>
-                <a
-                  href="mailto:hello@kryptos.app?subject=Kryptos%20for%20teams"
+                <Link
+                  to="/download"
                   className="inline-flex items-center gap-2 rounded-lg bg-lime px-4 py-2 text-xs font-bold text-ink transition-opacity hover:opacity-90"
                 >
-                  <MessageSquare className="size-3.5" />
-                  Talk to us
-                </a>
+                  <Download className="size-3.5" aria-hidden />
+                  Download
+                </Link>
               </div>
             </div>
           </section>
+          )}
 
           <div className="sticky bottom-0 -mx-6 mt-10 flex flex-wrap items-center gap-3 border-t border-line bg-surface/95 px-6 py-4 backdrop-blur md:-mx-10 md:px-10">
             <button

@@ -18,6 +18,7 @@ Tests inject a fake reader, so the fast suite never downloads a model.
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
@@ -76,9 +77,17 @@ ReaderFactory = Callable[[Sequence[str], bool], Reader]
 def _default_reader_factory(languages: Sequence[str], gpu: bool) -> Reader:
     import easyocr  # imported lazily: heavy dependency, not needed for unit tests
 
+    # Kryptos Local bundles EasyOCR's weights and sets KRYPTOS_OFFLINE=1 so a
+    # missing model fails fast instead of downloading at request time.
+    offline = os.getenv("KRYPTOS_OFFLINE", "").strip().lower() in {"1", "true", "yes"}
     # verbose=False: EasyOCR's download progress bar writes Unicode block
     # characters that crash Windows cp1252 consoles.
-    return easyocr.Reader(list(languages), gpu=gpu, verbose=False)
+    return easyocr.Reader(
+        list(languages),
+        gpu=gpu,
+        verbose=False,
+        download_enabled=not offline,
+    )
 
 
 def _language_groups(

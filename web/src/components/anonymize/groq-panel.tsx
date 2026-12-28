@@ -1,6 +1,7 @@
 import { Loader2, ShieldCheck, Zap } from "lucide-react";
 import { Popover, PopoverPortal, PopoverPositioner, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
+import { IS_DESKTOP } from "@/lib/desktop";
 import { configuredGroq, GROQ_MODELS } from "@/lib/detect";
 import { useVault } from "@/lib/store";
 
@@ -132,9 +133,16 @@ export function GroqPanel({
                 </div>
               )}
 
+              <p className="text-[10.5px] leading-relaxed text-faint">
+                {IS_DESKTOP
+                  ? "No key? Kryptos Local runs the fine-tuned detector on your machine with no limit. Add a Groq key above to use Groq for detection too."
+                  : "No key? The web demo includes 3 free anonymizations a day using the hosted detector. Kryptos Local runs the fine-tuned model on your machine with no limit."}
+              </p>
               <p className="flex items-center gap-1.5 text-[10.5px] text-faint">
                 <ShieldCheck className="size-3 shrink-0" aria-hidden />
-                Detection only · key stays in this browser
+                {IS_DESKTOP
+                  ? "Detection only · key stays on this computer"
+                  : "Detection only · key stays in this browser"}
               </p>
             </div>
           </PopoverPopup>

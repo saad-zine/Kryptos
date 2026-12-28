@@ -117,7 +117,9 @@ export function ChatThread({
 
         // Assistant reply: green marks show where a protected value (or its
         // fake surrogate) sits in the answer, so the substitution is visible, not hidden.
-        const shown = reveal ? m.content : (m.masked ?? m.content);
+        // Held notices are local explanations (not masked replies), so they
+        // always render their own text regardless of the reveal toggle.
+        const shown = reveal || m.held ? m.content : (m.masked ?? m.content);
         const marks = m.hits ? highlightTerms(shown, m.hits, reveal ? "values" : "tokens") : [];
         const isStreaming = m.id === streamingId;
         const bubbleMotion = enter(!isFresh(m.id));
@@ -139,7 +141,7 @@ export function ChatThread({
                 </div>
                 <button
                   type="button"
-                  onClick={() => copy(m.id, reveal ? (m.masked ?? m.content) : m.content)}
+                  onClick={() => copy(m.id, reveal && !m.held ? (m.masked ?? m.content) : m.content)}
                   className="text-xs text-faint hover:text-fg self-start"
                   title={copiedId === m.id ? "Copied!" : "Copy message"}
                 >

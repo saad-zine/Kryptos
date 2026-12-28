@@ -15,8 +15,13 @@ import { Route as BlurRouteImport } from './routes/blur'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DocsRouteImport } from './routes/docs'
+import { Route as DownloadRouteImport } from './routes/download'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ApiFreeChatRouteImport } from './routes/api/free/chat'
+import { Route as ApiFreeChatRunRouteImport } from './routes/api/free/chat-run'
+import { Route as ApiFreeQuotaRouteImport } from './routes/api/free/quota'
+import { Route as ApiFreeRefundRouteImport } from './routes/api/free/refund'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -48,6 +53,11 @@ const DocsRoute = DocsRouteImport.update({
   path: '/docs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DownloadRoute = DownloadRouteImport.update({
+  id: '/download',
+  path: '/download',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HistoryRoute = HistoryRouteImport.update({
   id: '/history',
   path: '/history',
@@ -58,6 +68,26 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFreeChatRoute = ApiFreeChatRouteImport.update({
+  id: '/api/free/chat',
+  path: '/api/free/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFreeChatRunRoute = ApiFreeChatRunRouteImport.update({
+  id: '/api/free/chat-run',
+  path: '/api/free/chat-run',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFreeQuotaRoute = ApiFreeQuotaRouteImport.update({
+  id: '/api/free/quota',
+  path: '/api/free/quota',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFreeRefundRoute = ApiFreeRefundRouteImport.update({
+  id: '/api/free/refund',
+  path: '/api/free/refund',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -66,8 +96,13 @@ export interface FileRoutesByFullPath {
   '/chat': typeof ChatRoute
   '/dashboard': typeof DashboardRoute
   '/docs': typeof DocsRoute
+  '/download': typeof DownloadRoute
   '/history': typeof HistoryRoute
   '/settings': typeof SettingsRoute
+  '/api/free/chat': typeof ApiFreeChatRoute
+  '/api/free/chat-run': typeof ApiFreeChatRunRoute
+  '/api/free/quota': typeof ApiFreeQuotaRoute
+  '/api/free/refund': typeof ApiFreeRefundRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -76,8 +111,13 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatRoute
   '/dashboard': typeof DashboardRoute
   '/docs': typeof DocsRoute
+  '/download': typeof DownloadRoute
   '/history': typeof HistoryRoute
   '/settings': typeof SettingsRoute
+  '/api/free/chat': typeof ApiFreeChatRoute
+  '/api/free/chat-run': typeof ApiFreeChatRunRoute
+  '/api/free/quota': typeof ApiFreeQuotaRoute
+  '/api/free/refund': typeof ApiFreeRefundRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -87,8 +127,13 @@ export interface FileRoutesById {
   '/chat': typeof ChatRoute
   '/dashboard': typeof DashboardRoute
   '/docs': typeof DocsRoute
+  '/download': typeof DownloadRoute
   '/history': typeof HistoryRoute
   '/settings': typeof SettingsRoute
+  '/api/free/chat': typeof ApiFreeChatRoute
+  '/api/free/chat-run': typeof ApiFreeChatRunRoute
+  '/api/free/quota': typeof ApiFreeQuotaRoute
+  '/api/free/refund': typeof ApiFreeRefundRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -99,8 +144,13 @@ export interface FileRouteTypes {
     | '/chat'
     | '/dashboard'
     | '/docs'
+    | '/download'
     | '/history'
     | '/settings'
+    | '/api/free/chat'
+    | '/api/free/chat-run'
+    | '/api/free/quota'
+    | '/api/free/refund'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -109,8 +159,13 @@ export interface FileRouteTypes {
     | '/chat'
     | '/dashboard'
     | '/docs'
+    | '/download'
     | '/history'
     | '/settings'
+    | '/api/free/chat'
+    | '/api/free/chat-run'
+    | '/api/free/quota'
+    | '/api/free/refund'
   id:
     | '__root__'
     | '/'
@@ -119,8 +174,13 @@ export interface FileRouteTypes {
     | '/chat'
     | '/dashboard'
     | '/docs'
+    | '/download'
     | '/history'
     | '/settings'
+    | '/api/free/chat'
+    | '/api/free/chat-run'
+    | '/api/free/quota'
+    | '/api/free/refund'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -130,8 +190,13 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRoute
   DashboardRoute: typeof DashboardRoute
   DocsRoute: typeof DocsRoute
+  DownloadRoute: typeof DownloadRoute
   HistoryRoute: typeof HistoryRoute
   SettingsRoute: typeof SettingsRoute
+  ApiFreeChatRoute: typeof ApiFreeChatRoute
+  ApiFreeChatRunRoute: typeof ApiFreeChatRunRoute
+  ApiFreeQuotaRoute: typeof ApiFreeQuotaRoute
+  ApiFreeRefundRoute: typeof ApiFreeRefundRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -178,6 +243,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/download': {
+      id: '/download'
+      path: '/download'
+      fullPath: '/download'
+      preLoaderRoute: typeof DownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/history': {
       id: '/history'
       path: '/history'
@@ -192,6 +264,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/free/chat': {
+      id: '/api/free/chat'
+      path: '/api/free/chat'
+      fullPath: '/api/free/chat'
+      preLoaderRoute: typeof ApiFreeChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/free/chat-run': {
+      id: '/api/free/chat-run'
+      path: '/api/free/chat-run'
+      fullPath: '/api/free/chat-run'
+      preLoaderRoute: typeof ApiFreeChatRunRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/free/quota': {
+      id: '/api/free/quota'
+      path: '/api/free/quota'
+      fullPath: '/api/free/quota'
+      preLoaderRoute: typeof ApiFreeQuotaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/free/refund': {
+      id: '/api/free/refund'
+      path: '/api/free/refund'
+      fullPath: '/api/free/refund'
+      preLoaderRoute: typeof ApiFreeRefundRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -202,8 +302,13 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRoute,
   DashboardRoute: DashboardRoute,
   DocsRoute: DocsRoute,
+  DownloadRoute: DownloadRoute,
   HistoryRoute: HistoryRoute,
   SettingsRoute: SettingsRoute,
+  ApiFreeChatRoute: ApiFreeChatRoute,
+  ApiFreeChatRunRoute: ApiFreeChatRunRoute,
+  ApiFreeQuotaRoute: ApiFreeQuotaRoute,
+  ApiFreeRefundRoute: ApiFreeRefundRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

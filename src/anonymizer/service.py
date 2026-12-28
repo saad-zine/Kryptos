@@ -4,6 +4,8 @@ Run:  python -m anonymizer.service            # http://127.0.0.1:8123
 Env:  KRYPTOS_MODEL_DIR  fine-tuned model folder (default: training/model_v2)
       KRYPTOS_PORT       port (default 8123)
       KRYPTOS_ORIGINS    comma-separated allowed browser origins
+      DEVICE             torch device (default: cuda if available, else cpu)
+      ANONYMIZER_DTYPE   model weights dtype (default: bfloat16 on cpu/cuda)
       (legacy NEMO_* names are still accepted)
 
 Endpoints
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -345,13 +348,19 @@ def create_app(detector: Detector | None = None, device: str = "unknown") -> Fas
         return JSONResponse(status_code=422, content={"detail": errors})
 
     state: dict[str, object] = {"detector": detector}
+    load_lock = threading.Lock()
 
     def get_detector() -> Detector:
+        # The model is loaded lazily on first use. Health probes can overlap
+        # while it loads (a load takes >10 s); without the lock each concurrent
+        # request would load another 2.8 GB copy and exhaust memory.
         if state["detector"] is None:
-            threshold = float(_env("THRESHOLD", "0.5"))
-            state["detector"] = _load_detector(
-                Path(_env("MODEL_DIR", str(DEFAULT_MODEL_DIR))), threshold
-            )
+            with load_lock:
+                if state["detector"] is None:
+                    threshold = float(_env("THRESHOLD", "0.5"))
+                    state["detector"] = _load_detector(
+                        Path(_env("MODEL_DIR", str(DEFAULT_MODEL_DIR))), threshold
+                    )
         return state["detector"]  # type: ignore[return-value]
 
     @app.get("/health")

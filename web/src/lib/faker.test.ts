@@ -46,7 +46,13 @@ test("fakes are deterministic, distinct from the original and realistically shap
   assert.match(fakeFor("SSN", SAMPLES.SSN), /^\d{3}-\d{2}-\d{4}$/);
   assert.match(fakeFor("IP", SAMPLES.IP), /^(?:192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}$/);
   assert.match(fakeFor("DATE", SAMPLES.DATE), /^\d{4}-\d{2}-\d{2}$/);
-  assert.match(fakeFor("ADDRESS", SAMPLES.ADDRESS), /^\d+ [A-Z][a-z]+ [A-Z][a-z]+$/);
+  const birth = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(fakeFor("DATE", "14/07/1991"));
+  assert.ok(birth, "slashed dates keep their shape");
+  const birthYear = Number(birth[3]);
+  assert.ok(birthYear >= 1972 && birthYear <= 2001, "a birth date becomes a plausible adult birth year");
+  assert.match(fakeFor("ADDRESS", "Casablanca"), /^[A-Z][a-z]+$/, "city-only addresses stay cities");
+  assert.match(fakeFor("ADDRESS", SAMPLES.ADDRESS), /^\d+ [A-Z][a-z]+ [A-Z][a-z]+(?:, [A-Z][a-z]+)?$/);
+  assert.match(fakeFor("ADDRESS", "12 Rue Al Manar, Casablanca"), /^\d+ [A-Z][a-z]+ [A-Z][a-z]+, [A-Z][a-z]+$/);
   assert.ok(fakeFor("MONEY", SAMPLES.MONEY).startsWith("$"));
   assert.equal(fakeFor("MONEY", SAMPLES.MONEY).length, SAMPLES.MONEY.length);
 
@@ -83,6 +89,13 @@ test("generateUniqueFake avoids existing fakes and the original text", () => {
   );
   assert.notEqual(chosen, blocked);
   assert.equal(`The text already says ${blocked}.`.includes(chosen), false);
+
+  // An address that keeps its ", City" agrees with the standalone city fake
+  // instead of colliding with it.
+  const city = fakeFor("ADDRESS", "Casablanca");
+  const street = generateUniqueFake("ADDRESS", "12 Rue Al Manar, Casablanca", new Set([city]), "Casablanca");
+  assert.match(street, new RegExp(`, ${city}$`));
+  assert.notEqual(street.split(",")[0], city);
 });
 
 test("default anonymize emits realistic stable fakes and restores them", () => {

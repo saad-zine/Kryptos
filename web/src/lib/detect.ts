@@ -13,7 +13,14 @@ import {
 } from "@/lib/anonymize";
 import { suppressedValues } from "@/lib/feedback";
 import { glossarySpans } from "@/lib/glossary";
+import {
+  HOSTED_DETECT_CHUNK_CHARS,
+  HOSTED_DETECT_MAX_CHUNKS,
+} from "@/lib/relay-provider";
 import { relayGroqDetect } from "@/lib/relay";
+import { relayHostedDetect, type HostedDetectOk } from "@/lib/relay-hosted";
+import { quotaErrorMessage } from "@/lib/quota-core";
+import { useQuotaStore } from "@/lib/quota-client";
 import { useVault } from "@/lib/store";
 
 export const DETECT_URL =
@@ -142,6 +149,8 @@ export type DetectBundle = {
   device: string;
   ms: number;
   online: boolean;
+  /** Set when the free hosted detector failed and built-in rules were used instead. */
+  hostedError?: string;
 };
 
 // Groq's free tier has a low tokens-per-minute budget, so long files stay on
@@ -239,12 +248,171 @@ function groqEntities(text: string, rawEntities: { text: string; kind: string; s
   return entities;
 }
 
+export type HostedQuotaReason = "device" | "ip" | "unavailable";
+
+/** Thrown when a hosted free run is refused or unavailable, after the limit UI is opened. */
+export class HostedQuotaError extends Error {
+  reason: HostedQuotaReason;
+  constructor(message: string, reason: HostedQuotaReason) {
+    super(message);
+    this.name = "HostedQuotaError";
+    this.reason = reason;
+  }
+}
+
+/** Split text into hostable chunks on whitespace boundaries (never mid-word). */
+export function hostedChunks(
+  text: string,
+  maxChars: number = HOSTED_DETECT_CHUNK_CHARS,
+  maxChunks: number = HOSTED_DETECT_MAX_CHUNKS,
+): { start: number; text: string }[] {
+  const chunks: { start: number; text: string }[] = [];
+  let cursor = 0;
+  while (cursor < text.length && chunks.length < maxChunks) {
+    let end = Math.min(text.length, cursor + maxChars);
+    if (end < text.length) {
+      const slice = text.slice(cursor, end);
+      const ws = Math.max(slice.lastIndexOf("\n"), slice.lastIndexOf(" "), slice.lastIndexOf("\t"));
+      if (ws > Math.floor(slice.length * 0.5)) end = cursor + ws;
+    }
+    const piece = text.slice(cursor, end);
+    if (piece.trim()) chunks.push({ start: cursor, text: piece });
+    cursor = end;
+    while (cursor < text.length && /\s/.test(text[cursor] ?? "")) cursor += 1;
+  }
+  return chunks;
+}
+
+type HostedChunk = { start: number; text: string };
+
+async function callHostedDetect(
+  chunks: HostedChunk[],
+): Promise<{ results: { text: string; kind: string; score?: number }[][] }> {
+  const res = await relayHostedDetect({ data: { chunks: chunks.map((chunk) => chunk.text) } });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      reason?: HostedQuotaReason;
+    };
+    const quota = useQuotaStore.getState();
+    quota.applyHeaders(res.headers);
+    const reason = body.reason;
+    if (reason === "device" || reason === "ip" || reason === "unavailable") {
+      quota.openLimit("anonymize", reason);
+      throw new HostedQuotaError(
+        body.error || quotaErrorMessage("anonymize", reason),
+        reason,
+      );
+    }
+    throw new Error(body.error || `Hosted detection failed (${res.status}).`);
+  }
+  const json = (await res.json().catch(() => null)) as HostedDetectOk | null;
+  if (!json?.ok || !Array.isArray(json.results)) {
+    throw new Error("Hosted detection returned an unexpected payload.");
+  }
+  useQuotaStore.getState().applySnapshot(json.snapshot);
+  return { results: json.results };
+}
+
+function mapHostedEntities(
+  chunks: HostedChunk[],
+  results: { text: string; kind: string; score?: number }[][],
+): NerEntity[] {
+  const entities: NerEntity[] = [];
+  chunks.forEach((chunk, index) => {
+    const rawEntities = results[index] ?? [];
+    const taken: NerEntity[] = [];
+    for (const raw of rawEntities) {
+      const value = raw.text.trim();
+      if (!value) continue;
+      const kind = normalizeEntityKind(raw.kind) ?? "PERSON";
+      if (isIgnoredChatWord(value)) continue;
+      for (const span of spansFor(chunk.text, value, kind, raw.score ?? 0.9, taken)) {
+        taken.push(span);
+        entities.push({
+          ...span,
+          start: span.start + chunk.start,
+          end: span.end + chunk.start,
+        });
+      }
+    }
+  });
+  return entities;
+}
+
+/** Metered Groq detection through the Kryptos server (free tier). */
+export async function detectHostedGroq(
+  text: string,
+  signal?: AbortSignal,
+): Promise<DetectResult | null> {
+  const chunks = hostedChunks(text);
+  if (chunks.length === 0) {
+    return { model: "hosted", device: "hosted", ms: 0, entities: [] };
+  }
+  const started = performance.now();
+  const { results } = await callHostedDetect(chunks);
+  if (signal?.aborted) return null;
+  return {
+    model: "free hosted",
+    device: "hosted",
+    ms: Math.round(performance.now() - started),
+    entities: mapHostedEntities(chunks, results),
+  };
+}
+
+/**
+ * Spend one anonymize run to detect every page of a document in a single
+ * hosted request. Returns spans bucketed per page index.
+ */
+export async function detectHostedDocumentSpans(
+  pageTexts: string[],
+  signal?: AbortSignal,
+): Promise<NerSpan[][]> {
+  const perPage: NerSpan[][] = pageTexts.map(() => []);
+  const chunks: { page: number; start: number; text: string }[] = [];
+  let budget = HOSTED_DETECT_CHUNK_CHARS * HOSTED_DETECT_MAX_CHUNKS;
+  for (let page = 0; page < pageTexts.length && chunks.length < HOSTED_DETECT_MAX_CHUNKS; page += 1) {
+    const text = pageTexts[page] ?? "";
+    if (!text.trim() || budget <= 0) continue;
+    const pageChunks = hostedChunks(
+      text,
+      Math.min(HOSTED_DETECT_CHUNK_CHARS, budget),
+      HOSTED_DETECT_MAX_CHUNKS - chunks.length,
+    );
+    for (const chunk of pageChunks) {
+      chunks.push({ page, start: chunk.start, text: chunk.text });
+      budget -= chunk.text.length;
+    }
+  }
+  if (chunks.length === 0) return perPage;
+  const { results } = await callHostedDetect(chunks);
+  if (signal?.aborted) return perPage;
+  chunks.forEach((chunk, index) => {
+    const found = mapHostedEntities(
+      [{ start: 0, text: chunk.text }],
+      [results[index] ?? []],
+    );
+    for (const span of found) {
+      perPage[chunk.page].push({
+        ...span,
+        start: span.start + chunk.start,
+        end: span.end + chunk.start,
+      });
+    }
+  });
+  return perPage;
+}
+
 export type DetectPiiOptions = {
   threshold?: number;
   timeoutMs?: number;
   groq?: GroqConfig | null;
   /** Pure-LLM mode: Groq only, skipping the local model, rules and glossary. */
   groqOnly?: boolean;
+  /** Use the metered hosted detector when no BYOK Groq key is configured. */
+  hosted?: boolean;
+  /** Pre-fetched hosted spans for this exact text (documents share one run). */
+  hostedSpans?: NerSpan[];
   signal?: AbortSignal;
 };
 
@@ -332,9 +500,46 @@ export async function detectPii(
   const started = performance.now();
   const groqConfig =
     options.groq?.apiKey.trim() && options.groq.model.trim() ? options.groq : null;
+  const hostedEnabled = Boolean(options.hosted) && !groqConfig;
+  const hostedSpans =
+    hostedEnabled && options.hostedSpans
+      ? options.hostedSpans.map((span) => ({
+          label: span.kind,
+          kind: span.kind,
+          start: span.start,
+          end: span.end,
+          text: text.slice(span.start, span.end),
+          score: span.score ?? 0.9,
+          source: span.source ?? ("groq" as const),
+        }))
+      : null;
 
   // Pure-LLM mode: Groq is the only detector — no local model, rules or glossary.
   if (options.groqOnly) {
+    if (!groqConfig && hostedEnabled) {
+      let hosted: NerEntity[];
+      if (hostedSpans) {
+        hosted = hostedSpans;
+      } else {
+        const chunks = hostedChunks(text);
+        hosted =
+          chunks.length === 0 ? [] : mapHostedEntities(chunks, (await callHostedDetect(chunks)).results);
+      }
+      return {
+        entities: hosted,
+        local: null,
+        groq: {
+          model: "free hosted",
+          device: "hosted",
+          ms: Math.round(performance.now() - started),
+          entities: hosted,
+        },
+        model: "free hosted",
+        device: "hosted",
+        ms: Math.round(performance.now() - started),
+        online: true,
+      };
+    }
     if (!groqConfig) {
       throw new Error(
         "Pure LLM mode needs a Groq API key and model. Add them in Detection options or turn Pure LLM off.",
@@ -365,9 +570,26 @@ export async function detectPii(
 
   // Long files skip Groq, so they get the full local timeout.
   const useGroq = Boolean(groqConfig && text.length <= GROQ_MAX_CHARS);
-  // When Groq can answer, don't make the preview wait a full local timeout.
-  const localTimeout = options.timeoutMs ?? (useGroq ? 8_000 : 20_000);
-  const [local, groq] = await Promise.all([
+  const useHosted = hostedEnabled && (hostedSpans !== null || !useGroq);
+  // When Groq or the hosted detector can answer, don't make the preview wait
+  // a full local timeout.
+  const localTimeout = options.timeoutMs ?? (useGroq || useHosted ? 8_000 : 20_000);
+  let hostedError: string | undefined;
+  const hostedPromise: Promise<DetectResult | null> = hostedSpans
+    ? Promise.resolve({
+        model: "free hosted",
+        device: "hosted",
+        ms: 0,
+        entities: hostedSpans,
+      })
+    : useHosted
+      ? detectHostedGroq(text, options.signal).catch((err) => {
+          if (err instanceof HostedQuotaError) throw err;
+          hostedError = err instanceof Error ? err.message : "Free hosted detector unavailable.";
+          return null;
+        })
+      : Promise.resolve(null);
+  const [local, groq, hosted] = await Promise.all([
     detectNer(text, {
       threshold: options.threshold,
       timeoutMs: localTimeout,
@@ -376,6 +598,7 @@ export async function detectPii(
     useGroq && groqConfig
       ? detectGroq(text, groqConfig, options.signal)
       : Promise.resolve(null),
+    hostedPromise,
   ]);
   if (options.signal?.aborted) {
     return {
@@ -401,22 +624,26 @@ export async function detectPii(
   );
   const entities = [
     ...glossary,
+    ...(hosted?.entities ?? []),
     ...(groq?.entities ?? []),
     ...(local?.entities ?? []),
   ];
-  const modelParts = [groq?.model, local?.model].filter((m): m is string => Boolean(m));
+  const modelParts = [groq?.model, hosted?.model, local?.model].filter((m): m is string =>
+    Boolean(m),
+  );
   return {
     entities,
     local,
-    groq,
+    groq: groq ?? hosted,
     model: modelParts.length
       ? modelParts.join(" + ")
       : glossary.length > 0
         ? "regex + glossary"
         : "regex fallback",
-    device: groq ? "groq" : local?.device ?? "unknown",
+    device: groq ? "groq" : hosted ? "hosted" : (local?.device ?? "unknown"),
     ms: Math.round(performance.now() - started),
-    online: Boolean(local || groq),
+    online: Boolean(local || groq || hosted),
+    ...(hostedError ? { hostedError } : {}),
   };
 }
 

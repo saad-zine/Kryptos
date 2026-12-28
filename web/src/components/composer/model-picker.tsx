@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { IS_DESKTOP } from "@/lib/desktop";
 import { PROVIDERS, providerInfo } from "@/lib/models";
+import { useQuotaStore } from "@/lib/quota-client";
 import { relayModels } from "@/lib/relay";
 import { useVault } from "@/lib/store";
 
@@ -20,7 +22,10 @@ export function ModelPicker() {
   const providerKeys = useVault((s) => s.providerKeys);
   const activateProvider = useVault((s) => s.activateProvider);
   const setModel = useVault((s) => s.setModel);
+  const hostedChat = useQuotaStore((s) => s.capabilities.hostedChat);
+  const hostedChatLabel = useQuotaStore((s) => s.capabilities.chatModelLabel);
   const hasKey = apiKey.trim().length > 8;
+  const onFreeTier = !hasKey && hostedChat;
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -77,8 +82,11 @@ export function ModelPicker() {
     };
   }, [modelOpen, provider, apiKey, baseUrl, hasKey]);
 
-  const label = hasKey ? model : "No key";
+  const label = hasKey ? model : onFreeTier ? "" : IS_DESKTOP ? "Add API key" : "No key";
   const who = providerInfo(provider).label;
+  const chipLabel = onFreeTier
+    ? hostedChatLabel || "Free hosted chat"
+    : `${who} · ${label}`;
 
   return (
     <div className="relative" ref={modelListRef}>
@@ -89,7 +97,7 @@ export function ModelPicker() {
         aria-haspopup="listbox"
         className="rounded-full px-2 py-1 text-[12px] text-muted transition-colors hover:bg-bg hover:text-fg"
       >
-        {who} · {label}
+        {chipLabel}
       </button>
       <AnimatePresence>
         {modelOpen && (
@@ -110,6 +118,13 @@ export function ModelPicker() {
                 className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-xs text-fg placeholder:text-faint focus:border-lime focus:outline-none"
               />
             </div>
+            {onFreeTier && (
+              <p className="mb-2 rounded-lg border border-lime/25 bg-lime/5 px-3 py-2 text-[11px] leading-relaxed text-muted">
+                {IS_DESKTOP
+                  ? `You are using the free hosted chat model (${hostedChatLabel || "free"}; 3 messages per UTC day). Add your own API key below for unlimited chat.`
+                  : `You are on the free hosted model on the web (${hostedChatLabel || "free"}). Add your own API key below for unlimited runs, or get Kryptos Local.`}
+              </p>
+            )}
             <div className="mb-2 border-b border-line pb-2">
               <div className="px-3 pt-1 pb-1.5 text-[10px] tracking-wide text-faint uppercase">
                 Providers
@@ -155,7 +170,13 @@ export function ModelPicker() {
               Available models
             </div>
             {!hasKey ? (
-              <p className="px-3 py-2 text-xs text-muted">Add an API key to load models.</p>
+              <p className="px-3 py-2 text-xs text-muted">
+                {onFreeTier
+                  ? "Free hosted chat is selected. Add an API key in Settings to pick another provider."
+                  : IS_DESKTOP
+                    ? "Add your provider's API key in Settings to load models. Keys stay on this machine."
+                    : "Add an API key to load models."}
+              </p>
             ) : modelState === "loading" ? (
               <p className="px-3 py-2 text-xs text-muted">Loading models…</p>
             ) : modelState === "error" ? (

@@ -1,14 +1,13 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ChevronRight, Download, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CommandSearch } from "@/components/command-search";
-import { EnterpriseDialog } from "@/components/enterprise-dialog";
+import { FreeLimitDialog } from "@/components/free-tier";
 import {
   KryptosLogo,
   MarkBlur,
   MarkBoard,
-  MarkBuilding,
   MarkHistory,
   MarkIncognito,
   MarkMore,
@@ -20,6 +19,8 @@ import {
 } from "@/components/marks";
 import { ThemeToggleButton } from "@/components/theme-switch";
 import { NAV_META, orderedNav, type NavKey } from "@/lib/nav";
+import { IS_DESKTOP } from "@/lib/desktop";
+import { useQuotaStore } from "@/lib/quota-client";
 import { useVault } from "@/lib/store";
 
 const NAV_ICONS: Record<NavKey, typeof MarkBoard> = {
@@ -89,8 +90,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const selectThread = useVault((s) => s.selectThread);
   const navigate = useNavigate();
 
+  const refreshQuota = useQuotaStore((s) => s.refresh);
   const [clearConfirm, setClearConfirm] = useState(false);
-  const [enterpriseOpen, setEnterpriseOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [morePos, setMorePos] = useState<{ top: number; left: number } | null>(null);
@@ -104,6 +105,10 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     setMoreOpen(false);
   }, [path, open]);
+
+  useEffect(() => {
+    void refreshQuota();
+  }, [refreshQuota]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -570,18 +575,27 @@ export function Shell({ children }: { children: ReactNode }) {
               />
               History
             </Link>
-            <button
-              type="button"
+            {!IS_DESKTOP && (
+            <Link
+              to="/download"
               role="menuitem"
-              onClick={() => {
-                setMoreOpen(false);
-                setEnterpriseOpen(true);
-              }}
-              className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-medium tracking-[-0.01em] text-muted transition-colors hover:bg-raised/70 hover:text-fg"
+              onClick={() => setMoreOpen(false)}
+              className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] font-medium tracking-[-0.01em] transition-colors ${
+                path.startsWith("/download")
+                  ? "bg-raised text-fg"
+                  : "text-muted hover:bg-raised/70 hover:text-fg"
+              }`}
             >
-              <MarkBuilding className="size-4 text-faint" />
-              Enterprise
-            </button>
+              <Download
+                className={`size-4 ${path.startsWith("/download") ? "text-lime" : "text-faint"}`}
+                aria-hidden
+              />
+              Kryptos Local
+              <span className="ml-auto rounded-full bg-lime/15 px-1.5 py-0.5 text-[10px] font-semibold text-lime">
+                Free
+              </span>
+            </Link>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -591,7 +605,7 @@ export function Shell({ children }: { children: ReactNode }) {
         onClose={() => setSearchOpen(false)}
         onToggleSidebar={() => setOpen((v) => !v)}
       />
-      <EnterpriseDialog open={enterpriseOpen} onClose={() => setEnterpriseOpen(false)} />
+      <FreeLimitDialog />
     </div>
   );
 }

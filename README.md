@@ -22,6 +22,8 @@ Local-first chat wall and document anonymizer. Paste text or upload a PDF/image,
 - **Face blur / visual redaction** — detect faces with MediaPipe in the browser on images and on every rendered PDF page, then cover them in the review preview and exported document; add manual boxes for anything missed on images. Images and PDF pages are re-encoded from fresh canvases so source EXIF/GPS metadata is dropped.
 - **Optional local Python pipeline** — `src/anonymizer/imaging/` provides a separate image/scanned-PDF pipeline (OpenCV preprocessing, geometry-aware OCR, YuNet face detection, PDF with an invisible selectable text layer) and an optional local HTTP API used by the "Blur faces → PDF" button. It blurs faces and its PDF text layer is raw OCR text, not anonymised; it never replaces the in-browser anonymized export. See [docs/OCR_NER_INTEGRATION.md](docs/OCR_NER_INTEGRATION.md).
 - **Local-first** — detection, OCR, face detection, redaction and history run on this machine. API keys and settings stay in local browser storage. Provider chat messages and optional Groq detection are sent only after you configure that key; when hosted, those calls are relayed through the app's server function.
+- **Hosted free tier** — the public website gives each visitor 3 anonymizations + 3 chat messages per UTC day using a server-held, budget-capped Groq key. Bring your own key for unlimited runs on the web.
+- **Kryptos Local (desktop)** — a Tauri app for Windows, macOS (Apple silicon) and Linux that bundles the UI and local Python sidecars. First launch downloads the model bundle once (~3.1 GB, resumable, checksummed); after that everything runs on your machine: no account, no daily limit, BYOK only. See [desktop/README.md](desktop/README.md).
 - **Synthetic leak suite** — `web/src/lib/privacy.test.ts` exercises masking, provider payloads, OCR word-box mapping, renderer drawing, PDF assembly, history sanitization, ledger bounds and model-cache keys with sentinel data; `tests/test_privacy.py` covers the Python service and fixture surfaces.
 
 ## Install
@@ -74,6 +76,64 @@ uv run --extra api uvicorn anonymizer.api.app:app --host 127.0.0.1 --port 8000
 cd web && npm run dev
 ```
 
+### Hosted free tier (Vercel)
+
+`kryptosai.vercel.app` runs a funnel around the open-source app: without a key
+you get **3 anonymizations + 3 chat messages per UTC day** (hosted Groq models,
+counted server-side), then you are pointed to Kryptos Local for unlimited use.
+Adding your own provider key in Settings switches the site to unlimited BYOK.
+
+- **Identity** — anonymous signed `httpOnly` device cookie, backed by a hashed
+  IP ceiling so clearing cookies does not grant unlimited runs. No login.
+- **Quota state** — Upstash Redis over REST (`UPSTASH_REDIS_REST_URL` /
+  `UPSTASH_REDIS_REST_TOKEN`, or `KV_REST_API_URL` / `KV_REST_API_TOKEN`).
+  Falls back to an in-memory counter when unset (local dev only).
+- **Server-only variables** (`web/.env.example`): `GROQ_API_KEY` (budget-capped
+  key; disables the hosted tier when empty), `QUOTA_SECRET` (≥32 random chars,
+  signs the cookie and run passes), optional `KRYPTOS_FREE_CHAT_MODEL`,
+  `KRYPTOS_FREE_DETECT_MODEL`, `KRYPTOS_HOSTED_CHAT`, `KRYPTOS_HOSTED_DETECT`
+  and `KRYPTOS_GROQ_BASE_URL`.
+- **Local mock** — `node scripts/mock-groq.mjs` serves an OpenAI-compatible mock
+  on `127.0.0.1:4010`; point `KRYPTOS_GROQ_BASE_URL=http://127.0.0.1:4010/openai/v1`
+  at it to exercise the hosted tier offline.
+
+### Kryptos Local (desktop app)
+
+Kryptos Local wraps the same web UI in a Tauri 2 shell with three local Python
+sidecars (`kryptos-detect` :8123, `kryptos-relay` :8124, `kryptos-imaging`
+:8765). Installers are published on [GitHub Releases](https://github.com/Seddzz/Nemo/releases/latest)
+under stable names: `Kryptos-Setup.exe`, `Kryptos.dmg` (Apple silicon) and
+`Kryptos.AppImage` / `.deb` (Linux). The website `/download` page links to them.
+
+```bash
+# Build the desktop SPA, Python sidecars and installer locally (see desktop/README.md)
+cd web && npm run build:desktop && cd ..
+python desktop/scripts/build_sidecars.py          # PyInstaller -> desktop/src-tauri/binaries
+cd desktop && npx @tauri-apps/cli@2.13.1 build    # -> src-tauri/target/release/bundle
+```
+
+- **First run** — the shell downloads the 8 model files listed in
+  `desktop/model-manifest.json` (~3.1 GB) from `KRYPTOS_MODEL_BASE_URL` with
+  resume, progress and SHA-256 verification, then starts the sidecars.
+- **Free hosted chat fallback** — without a provider key, desktop chat calls the
+  website's `/api/free/*` endpoints, which meter 3 hosted Groq messages per UTC
+  day by hashed IP (no cookie jar, no API key). Adding your own key in Settings
+  routes chat through the local relay sidecar instead and is unlimited; desktop
+  anonymization always uses the on-device model. `VITE_KRYPTOS_HOSTED_URL`
+  overrides the hosted base URL (defaults to `https://kryptosai.vercel.app`).
+- **Dev mode** — `python -m anonymizer.desktop <detect|relay|imaging>` plus
+  `cd web && npm run dev:desktop` (http://localhost:1420), or
+  `cd desktop && npx @tauri-apps/cli@2.13.1 dev` with the repository's Python env
+  and local model files.
+- **Releases** — `.github/workflows/release.yml` builds Windows/macOS
+  arm64/Linux on `v*` tags or manual dispatch and publishes the installers plus
+  `latest.json` (the in-app update check links to the release page). Set the
+  repository variable `KRYPTOS_MODEL_BASE_URL` to the public HTTPS bucket that
+  serves `model_v2/`, `vision/` and `easyocr/model/`.
+
+Full build, signing, hosting and troubleshooting notes live in
+[desktop/README.md](desktop/README.md).
+
 ### Privacy data flow
 
 | Path | Leaves the machine? | Notes |
@@ -83,6 +143,8 @@ cd web && npm run dev
 | Optional Python face-blur PDF API (`127.0.0.1:8000`) | No | Loopback only and opt-in via "Blur faces → PDF"; returns a face-blurred PDF whose text layer is raw OCR text, not anonymised. The in-browser anonymized export stays the default. |
 | Chat through your provider key | Yes | Masked messages/attachments go through the app's server-function relay to your configured provider. Run the app locally for strict local-only operation. |
 | Optional Groq detector | Yes, only if enabled | Source text (≤24k chars per pass) and your Groq key go through the relay to Groq. Off by default. Pure LLM mode uses only Groq (no local model, regex rules or glossary) and surfaces errors. |
+| Hosted free tier (no key configured) | Yes | Masked chat messages or the first pages of a document go to Groq with the site's budget-capped key, capped at 3 anonymizations + 3 chat messages per visitor per UTC day. Quota counters live in Upstash Redis keyed by an anonymous device id and a hashed IP. |
+| Kryptos Local desktop app | No (except your chosen AI provider or free hosted chat) | Sidecars bind `127.0.0.1` only; the model bundle is downloaded once from the configured HTTPS host; chat/model calls go through the local relay to the provider whose key you configured. Without a key, chat falls back to the website's `/api/free/*` endpoints (masked messages only, 3 per UTC day per hashed IP, no cookie). |
 | Document history | Local only | IndexedDB; original file/value/text retained only when "Keep originals in history" is enabled. Retention options: keep until deleted or 7/30/90 days. |
 | Token ledger (`localStorage["kryptos-vault"]`) | Local only | Capped at 200 unique entries, deduplicated; stores token mapping and chat/activity state. |
 | OCR model cache (`Cache Storage["nemo-ocr-models-v1"]`) | Local only | Model/dictionary assets keyed by model URL only, never document content. |

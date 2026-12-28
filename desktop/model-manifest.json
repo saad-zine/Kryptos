@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "name": "kryptos-local-models-v1",
+  "display_name": "Kryptos Local model bundle",
+  "base_url": "",
+  "total_bytes": 3134080149,
+  "files": [
+    {
+      "path": "model_v2/config.json",
+      "size": 18006,
+      "sha256": "fbddf933ca74b8b7bb08c36a0c7d8afa24f903b305c7b3752b95f71cdc0274ab"
+    },
+    {
+      "path": "model_v2/model.safetensors",
+      "size": 2799503428,
+      "sha256": "4479c4e0034265c8f0d8b08f2121242b2294eb07f27f28e7a67ba8c8705d634e"
+    },
+    {
+      "path": "model_v2/tokenizer.json",
+      "size": 27868272,
+      "sha256": "506fb922be21bad5033101b462b9c3d7641312fdfab40ead4521989c9ac19b84"
+    },
+    {
+      "path": "model_v2/tokenizer_config.json",
+      "size": 297,
+      "sha256": "fb766fd22b590776e307e09eaeb41736a60a22782680b6d5e98a48f8d2350cd4"
+    },
+    {
+      "path": "vision/face_detection_yunet_2023mar.onnx",
+      "size": 232589,
+      "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+    },
+    {
+      "path": "vision/latin_PP-OCRv5_rec_mobile.onnx",
+      "size": 7904513,
+      "sha256": "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a"
+    },
+    {
+      "path": "easyocr/model/craft_mlt_25k.pth",
+      "size": 83152330,
+      "sha256": "4a5efbfb48b4081100544e75e1e2b57f8de3d84f213004b14b85fd4b3748db17"
+    },
+    {
+      "path": "easyocr/model/arabic.pth",
+      "size": 215400714,
+      "sha256": "2a9afd42c374deb98aed0b53c9b77d75e1d00d4e0501f3b0276c54190c89b1a8"
+    }
+  ]
+}

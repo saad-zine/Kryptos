@@ -10,6 +10,7 @@ import {
   applySelection,
   type Hit,
   type HitSource,
+  type NerSpan,
 } from "@/lib/anonymize";
 import type { DocumentEntity, EntityOccurrence } from "@/lib/document-model";
 import { detectPii, type GroqConfig } from "@/lib/detect";
@@ -22,6 +23,10 @@ export type AnonymizeDocumentOptions = {
   groq?: GroqConfig | null;
   /** Pure-LLM mode: Groq only, skipping the local model, rules and glossary. */
   groqOnly?: boolean;
+  /** Use the metered hosted detector when no BYOK Groq key is configured. */
+  hosted?: boolean;
+  /** Hosted spans already fetched for the whole document, keyed by page index. */
+  hostedSpans?: NerSpan[][];
   signal?: AbortSignal;
   disabled?: string[];
   prior?: Hit[];
@@ -96,6 +101,8 @@ export async function anonymizeAnalyzedDocument(
       threshold,
       groq: options.groq,
       groqOnly: options.groqOnly,
+      hosted: options.hosted,
+      hostedSpans: options.hostedSpans?.[page.index],
       signal: options.signal,
     });
     if (options.signal?.aborted) throw new DOMException("Cancelled.", "AbortError");

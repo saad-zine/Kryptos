@@ -6,6 +6,7 @@ import { ChatHeader } from "@/components/chat/chat-header";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { KryptosEmpty } from "@/components/chat/kryptos-empty";
 import { useChatSend } from "@/components/chat/use-chat-send";
+import { FreeTierBar } from "@/components/free-tier";
 import { takeDraft } from "@/lib/draft";
 import type { ChatStage } from "@/lib/stages";
 import { useVault, type ChatMessage } from "@/lib/store";
@@ -19,6 +20,8 @@ function Relay() {
   const setNewSessionAutoAnonymize = useVault((s) => s.setNewSessionAutoAnonymize);
   const newSessionAutoAnonymize = useVault((s) => s.newSessionAutoAnonymize);
   const model = useVault((s) => s.model);
+  const apiKey = useVault((s) => s.apiKey);
+  const byok = apiKey.trim().length >= 8;
   const [pendingMessages, setPendingMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -127,6 +130,10 @@ function Relay() {
         reveal={reveal}
         onToggleReveal={() => setReveal((v) => !v)}
       />
+
+      <div className="flex justify-center px-4 pt-2.5">
+        <FreeTierBar kind="chat" byok={byok} />
+      </div>
 
       <div className="min-h-0 flex-1 flex overflow-hidden">
         <div className="min-h-0 flex-1 flex flex-col">

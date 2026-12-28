@@ -25,6 +25,7 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EntityPanel, type ReviewEntity } from "@/components/anonymize/entity-panel";
+import { FreeTierBar } from "@/components/free-tier";
 import { GroqPanel } from "@/components/anonymize/groq-panel";
 import { ImageReview } from "@/components/anonymize/image-review";
 import { PdfReview } from "@/components/anonymize/pdf-review";
@@ -46,6 +47,7 @@ import {
   anonymize,
   type EntityKind,
   type Hit,
+  type NerSpan,
 } from "@/lib/anonymize";
 import {
   applyDecisionsToEntities,
@@ -70,9 +72,12 @@ import {
   GROQ_MODELS,
   checkService,
   configuredGroq,
+  detectHostedDocumentSpans,
   detectPii,
   type DetectBundle,
 } from "@/lib/detect";
+import { hostedCapabilities, quotaSnapshot, useQuotaStore } from "@/lib/quota-client";
+import { HOSTED_DETECT_MAX_CHARS } from "@/lib/relay-provider";
 import { anonymizeAnalyzedDocument } from "@/lib/document-detect";
 import { saveAnonymizedPass } from "@/lib/document-history";
 import { suppressedValues } from "@/lib/feedback";
@@ -169,9 +174,10 @@ function countOccurrences(text: string, needle: string) {
   return text.split(needle).length - 1;
 }
 
-function detectionDetail(hasGroq: boolean, pureLlm: boolean) {
+function detectionDetail(hasGroq: boolean, pureLlm: boolean, hosted = false) {
   if (pureLlm) return "Pure LLM · Groq only";
-  return hasGroq ? "Rules, local model and Groq" : "Rules and local model";
+  if (hasGroq) return "Rules, local model and Groq";
+  return hosted ? "Rules, local model and free hosted detector" : "Rules and local model";
 }
 
 function Anonymize() {
@@ -234,6 +240,7 @@ function Anonymize() {
   const groqConfig = configuredGroq(groqEnabled, groqKey, groqModel);
   const groqReady = groqConfig !== null;
   const groqOnly = groqEnabled && groqOnlySetting;
+  const hostedDetect = useQuotaStore((s) => s.capabilities.hostedDetect);
 
   useEffect(() => {
     if (groqReady) {
@@ -489,6 +496,11 @@ function Anonymize() {
       state.anonymizeGroqModel,
     );
     const pureLlm = state.anonymizeGroqEnabled && state.anonymizeGroqOnly;
+    const hosted = !groq && hostedCapabilities().hostedDetect;
+    if (hosted && quotaSnapshot()?.anonymize.remaining === 0) {
+      useQuotaStore.getState().openLimit("anonymize", "device");
+      return;
+    }
     setAnalyzing(true);
     setRun(null);
     setDecisions({});
@@ -500,13 +512,14 @@ function Anonymize() {
     setExportProgress(null);
     setProgress({
       step: "detecting",
-      detail: detectionDetail(Boolean(groq), pureLlm),
+      detail: detectionDetail(Boolean(groq), pureLlm, hosted),
     });
     try {
       const bundle = await detectPii(text, {
         threshold: activeThreshold,
         groq,
         groqOnly: pureLlm,
+        hosted,
         signal: controller.signal,
       });
       if (seq !== runSeq.current || controller.signal.aborted) return;
@@ -520,6 +533,12 @@ function Anonymize() {
         groqOnly: pureLlm,
       });
       setService(bundle.online ? "online" : "offline");
+      if (bundle.hostedError) {
+        setHistoryNote({
+          text: "The free hosted detector was unavailable, so built-in rules did the masking. Your run was not counted.",
+          tone: "error",
+        });
+      }
     } catch (err) {
       if (!controller.signal.aborted) {
         setFileError(err instanceof Error ? err.message : "Could not analyze that text.");
@@ -557,6 +576,12 @@ function Anonymize() {
       state.anonymizeGroqModel,
     );
     const pureLlm = state.anonymizeGroqEnabled && state.anonymizeGroqOnly;
+    const hosted = !groq && hostedCapabilities().hostedDetect;
+    if (hosted && quotaSnapshot()?.anonymize.remaining === 0) {
+      abortRef.current = null;
+      useQuotaStore.getState().openLimit("anonymize", "device");
+      return;
+    }
     setFile(target);
     setFileName(target.name);
     setFileSize(target.size);
@@ -615,13 +640,23 @@ function Anonymize() {
         if (seq !== runSeq.current || controller.signal.aborted) return;
         setProgress({
           step: "detecting",
-          detail: detectionDetail(Boolean(groq), pureLlm),
+          detail: detectionDetail(Boolean(groq), pureLlm, hosted),
         });
+        // Documents spend at most one hosted run: scan the first pages once
+        // and reuse the spans for every page review pass.
+        let hostedSpans: NerSpan[][] | undefined;
+        if (hosted) {
+          setProgress({ step: "detecting", detail: "Scanning pages with the free hosted detector" });
+          hostedSpans = await detectHostedDocumentSpans(analysis.pageText, controller.signal);
+          if (seq !== runSeq.current || controller.signal.aborted) return;
+        }
         const detected = await anonymizeAnalyzedDocument(analysis, {
           strict: state.strict,
           threshold: activeThreshold,
           groq,
           groqOnly: pureLlm,
+          hosted,
+          hostedSpans,
           signal: controller.signal,
           prior: useVault.getState().ledger,
           suppressed: suppressedSnapshot,
@@ -663,12 +698,13 @@ function Anonymize() {
         if (seq !== runSeq.current || controller.signal.aborted) return;
         setProgress({
           step: "detecting",
-          detail: detectionDetail(Boolean(groq), pureLlm),
+          detail: detectionDetail(Boolean(groq), pureLlm, hosted),
         });
         const bundle = await detectPii(text, {
           threshold: activeThreshold,
           groq,
           groqOnly: pureLlm,
+          hosted,
           signal: controller.signal,
         });
         if (seq !== runSeq.current || controller.signal.aborted) return;
@@ -683,6 +719,12 @@ function Anonymize() {
           groqOnly: pureLlm,
         });
         setService(bundle.online ? "online" : "offline");
+        if (bundle.hostedError) {
+          setHistoryNote({
+            text: "The free hosted detector was unavailable, so built-in rules did the masking. Your run was not counted.",
+            tone: "error",
+          });
+        }
       }
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
@@ -727,6 +769,11 @@ function Anonymize() {
       state.anonymizeGroqModel,
     );
     const pureLlm = state.anonymizeGroqEnabled && state.anonymizeGroqOnly;
+    const hosted = !groq && hostedCapabilities().hostedDetect;
+    if (hosted && quotaSnapshot()?.anonymize.remaining === 0) {
+      useQuotaStore.getState().openLimit("anonymize", "device");
+      return;
+    }
     cancelPending();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -737,15 +784,23 @@ function Anonymize() {
       step: "detecting",
       detail: documentRun
         ? "Re-scanning pages"
-        : detectionDetail(Boolean(groq), pureLlm),
+        : detectionDetail(Boolean(groq), pureLlm, hosted),
     });
     try {
       if (documentRun) {
+        let hostedSpans: NerSpan[][] | undefined;
+        if (hosted) {
+          setProgress({ step: "detecting", detail: "Scanning pages with the free hosted detector" });
+          hostedSpans = await detectHostedDocumentSpans(documentRun.analysis.pageText, controller.signal);
+          if (seq !== runSeq.current || controller.signal.aborted) return;
+        }
         const detected = await anonymizeAnalyzedDocument(documentRun.analysis, {
           strict: state.strict,
           threshold: activeThreshold,
           groq,
           groqOnly: pureLlm,
+          hosted,
+          hostedSpans,
           signal: controller.signal,
           prior: useVault.getState().ledger,
           suppressed: suppressedSnapshot,
@@ -777,6 +832,7 @@ function Anonymize() {
           threshold: activeThreshold,
           groq,
           groqOnly: pureLlm,
+          hosted,
           signal: controller.signal,
         });
         if (seq !== runSeq.current || controller.signal.aborted) return;
@@ -790,6 +846,12 @@ function Anonymize() {
           groqOnly: pureLlm,
         });
         setService(bundle.online ? "online" : "offline");
+        if (bundle.hostedError) {
+          setHistoryNote({
+            text: "The free hosted detector was unavailable, so built-in rules did the masking. Your run was not counted.",
+            tone: "error",
+          });
+        }
       }
       setDecisions({});
       setActiveToken(null);
@@ -1610,6 +1672,7 @@ function Anonymize() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <FreeTierBar kind="anonymize" className="mr-1" />
               {activeToken && activeLabel && (
                 <button
                   type="button"
@@ -1821,6 +1884,16 @@ function Anonymize() {
             <p className="mx-auto mt-2 max-w-md text-center text-[13px] leading-relaxed tracking-[-0.01em] text-muted">
               Paste text or drop a file — names, numbers and addresses are replaced locally.
             </p>
+            <div className="mt-3 flex justify-center">
+              <FreeTierBar kind="anonymize" />
+            </div>
+            {hostedDetect && !groqReady && source.length > HOSTED_DETECT_MAX_CHARS && (
+              <p className="mx-auto mt-2 max-w-md text-center text-[11px] leading-relaxed text-faint">
+                The free hosted detector scans the first{" "}
+                {HOSTED_DETECT_MAX_CHARS.toLocaleString()} characters. Built-in rules still cover
+                the rest, and each run is counted once.
+              </p>
+            )}
 
             <div
               className={`mt-6 rounded-2xl border bg-raised p-2 shadow-[0_14px_40px_-20px_rgba(0,0,0,0.65)] transition-colors focus-within:border-line ${

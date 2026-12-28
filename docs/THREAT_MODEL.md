@@ -57,6 +57,32 @@ There are three categories of network calls:
      the provider's `/models` endpoint through the relay.
    - **Built-in provider SDK calls** do not exist; all provider traffic goes
      through the relay or the local detector service.
+4. **Hosted free tier (web, no key configured):** when `GROQ_API_KEY` is
+   configured on the server, visitors without a provider key can spend 3
+   anonymizations + 3 chat messages per UTC day against the server-held,
+   budget-capped Groq key. Masked chat messages (or the source text of the first
+   pages of a document for the hosted detector) go from the server function to
+   Groq; the browser never sees the key. Quota counters are tracked server-side
+   in Upstash Redis under keys derived from an anonymous signed device id and a
+   hashed IP (`web/src/lib/quota-core.ts`, `quota-store.ts`).
+5. **Kryptos Local desktop app:** the Tauri shell bundles the same web UI plus
+   three Python sidecars bound to `127.0.0.1` (`kryptos-detect` :8123,
+   `kryptos-relay` :8124, `kryptos-imaging` :8765). Chat/models/Groq detection
+   with a configured key go through the local relay sidecar to the provider
+   whose key the user saved; the desktop bundle holds no server-held key. The
+   model bundle is downloaded once from the configured HTTPS host (URL +
+   optional SHA-256 verification); after that, requests carry no document bytes
+   except to the chosen provider or the optional free hosted chat path below.
+6. **Desktop free hosted chat fallback (no key configured):** when the user has
+   no provider key, desktop chat automatically calls the public website's
+   `/api/free/quota`, `/api/free/chat`, `/api/free/chat-run` and
+   `/api/free/refund` endpoints from the Tauri webview. Only the masked chat
+   transcript is sent; the server-held Groq key never leaves the website.
+   Because the desktop webview has no shared cookie jar, identity is the
+   hashed client IP only (`desktop:`-prefixed HMAC, separate from the web
+   bucket), with both quota counters set to 3 messages per UTC day per network.
+   Run passes are signed, short-lived and single-use. Desktop anonymization
+   always uses the on-device model and never calls hosted detection.
 
 The app itself contains no analytics, advertising or error-telemetry SDK. Hosting
 infrastructure can still keep standard request metadata (IP, path, timing) and
@@ -71,8 +97,10 @@ the serverless relay necessarily processes the request payload in memory.
 | `IndexedDB["kryptos-documents"]` | Document records, page geometry, entity tokens/occurrences, output blob/thumbnail, and optional original file | **Original file, original entity values and page text are only persisted when "Keep originals in history" is enabled.** Otherwise `web/src/lib/history-sanitize.ts` blanks values and text spans while keeping geometry/tokens (`web/src/lib/document-history.ts`, `web/src/lib/document-store.ts`). Per-document delete and the **History retention** setting (`0` = keep until deleted, or 7/30/90 days via `pruneDocuments`) are enforced. |
 | `Cache Storage["nemo-ocr-models-v1"]` | OCR model/dictionary assets keyed by model URL | Model files only; never document bytes or recognized text (`web/src/lib/ocr/model-cache.ts`). Safe to delete; will re-download. |
 | HTTP/CDN cache | Tesseract.js core/traineddata and MediaPipe WASM/face model fetches | Public third-party assets; requests expose IP/user-agent and the asset URL, never the document. |
-| Local Python service (`127.0.0.1:8123`) | In-memory request payload during a call; optional `.hf-cache` model weights | Service binds to loopback by default, allows configured browser origins only, and does not log document text or echo rejected input in validation errors (`src/anonymizer/service.py`). Uvicorn access logs contain method/path/status, not bodies. |
-| User's provider / relay | Masked chat messages, source text for optional Groq detection, API key, model name | Governed by that provider's policy and, for hosted deployments, the host's policy. Tokens replace PII before chat sends, but the provider still sees context and token structure. |
+| Local Python service / desktop sidecars (`127.0.0.1:8123`, `:8124`, `:8765`) | In-memory request payload during a call; optional `.hf-cache` model weights; in the desktop app, downloaded models under app local data | Services bind to loopback and allow configured origins only; they do not log document text or echo rejected input in validation errors (`src/anonymizer/service.py`, `desktop.py`). Uvicorn access logs contain method/path/status, not bodies. |
+| Hosted quota (`kryptos_device` cookie, Upstash Redis) | Anonymous random device UUID inside an HMAC-signed `httpOnly` cookie; per-day counters keyed by device id and HMAC-hashed IP; run nonces for refunds. Desktop free chat stores only IP-keyed counters (`desktop-ip:` + HMAC of `desktop:<ip>`), no cookie. No email, account or raw IP. | Signed with `QUOTA_SECRET`; counters expire with the UTC day. Clearing the cookie falls back to the hashed-IP ceiling (4 devices per IP per kind per day). Falls back to in-memory counters only when Redis is unset (dev). |
+| User's provider / relay | Masked chat messages, source text for optional Groq detection, API key (BYOK) or the server-held Groq key (hosted free tier), model name | Governed by that provider's policy and, for hosted deployments, the host's policy. Tokens replace PII before chat sends, but the provider still sees context and token structure. The hosted free-tier Groq key never leaves the server. |
+| Desktop model host | HTTPS requests for the 8 model files (path, size, hashes in `desktop/model-manifest.json`); no user data or identifiers | Downloaded once to app local data with resume + SHA-256 verification. The base URL is public and documented in the manifest / build variable. |
 
 ## Export and redaction guarantees
 
@@ -108,7 +136,9 @@ the serverless relay necessarily processes the request payload in memory.
 | Raw values in local storage / ledger / OCR cache | Originals opt-in only; history sanitizer strips values/text; ledger capped and deduped; cache accepts model URLs only | `kryptos-vault` still stores API keys and chat/ledger originals in plain browser storage. Anyone with local profile access, an extension, or XSS on the origin can read them. Use a dedicated browser profile and clear site data when done. |
 | Error logs / validation responses echo document text | FastAPI validation handler strips `input`/`ctx`/`url`; no service logging of text; relay errors are readable summaries | Upstream providers may echo content in their own errors; the relay surfaces sanitized/readable error text, but users should not paste raw error payloads publicly. Hosting access logs may retain metadata. |
 | Service reachable from another origin/process | Binds `127.0.0.1`, CORS allow-list from `KRYPTOS_ORIGINS` (defaults to localhost:3000) | Other local processes can still reach loopback; there is no authentication on the service. Do not bind to `0.0.0.0` on shared networks. |
-| Relay host or network sees request | TLS to relay/provider; run locally for strict local-only operation | A hosted deployment's relay runtime handles the masked payload and user API key. There is no end-to-end encryption between browser and provider. |
+| Relay host or network sees request | TLS to relay/provider; run locally or use Kryptos Local for strict local-only operation | A hosted deployment's relay runtime handles the masked payload and user API key. There is no end-to-end encryption between browser and provider. |
+| Hosted free tier abused by clearing cookies / rotating IPs | Signed `httpOnly` device cookie plus a per-IP ceiling (4 devices × daily allowance, hashed IP) enforced in Redis; run passes are signed, short-lived and bound to device/kind/day; failed or empty upstream calls are refunded at most once per nonce | A distributed set of IPs can still spend more; `GROQ_API_KEY` should be budget-capped/rate-limited at the Groq project level and the free allowances (`FREE_PER_DAY`, `IP_DEVICE_CAP`) tuned there if needed. |
+| Desktop sidecars reached by another local process or website | Sidecars bind `127.0.0.1`, CORS allows only Tauri/localhost origins (`KRYPTOS_ORIGINS`), and the shell stops sidecars on exit while each sidecar watches `KRYPTOS_PARENT_PID` | Any local process can still open a loopback connection (there is no per-request authentication); the origin check only protects against browser pages. |
 | Stale/deleted data persists | History retention pruning, per-document delete, ledger cap/eviction, clear site data | IndexedDB/localStorage/cache deletion is managed by the browser; forensic recovery or backups are outside the app's control. |
 
 ## Verification

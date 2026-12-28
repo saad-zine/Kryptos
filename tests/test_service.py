@@ -1,9 +1,13 @@
 """Tests for the local PII service. Uses a fake detector so no model download is needed."""
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from fastapi.testclient import TestClient
 
+import anonymizer.service as service
 from anonymizer.service import create_app, mask
 
 
@@ -44,6 +48,32 @@ def test_health_reports_model():
     assert res.status_code == 200
     assert res.json()["ok"] is True
     assert res.json()["model"] == "fake-model"
+
+
+def test_concurrent_health_loads_detector_once(monkeypatch):
+    """Overlapping health probes while the model loads must not load it twice."""
+    calls: list[object] = []
+    calls_lock = threading.Lock()
+
+    def slow_load(model_dir, threshold):
+        with calls_lock:
+            calls.append((model_dir, threshold))
+        time.sleep(0.3)
+        return FakeDetector([])
+
+    monkeypatch.setattr(service, "_load_detector", slow_load)
+    app = create_app(detector=None, device="cpu")
+    start = threading.Barrier(4)
+    with TestClient(app) as test_client:
+
+        def probe():
+            start.wait()
+            return test_client.get("/health")
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses = [future.result() for future in [pool.submit(probe) for _ in range(4)]]
+    assert len(calls) == 1
+    assert all(res.status_code == 200 and res.json()["model"] == "fake-model" for res in responses)
 
 
 def test_detect_returns_offsets_and_kinds():

@@ -252,6 +252,25 @@ def _overlaps(span: DetectedSpan, spans: list[DetectedSpan]) -> bool:
     return any(span.start < other.end and span.end > other.start for other in spans)
 
 
+def resolve_dtype(device: str) -> torch.dtype:
+    """Weight dtype for the detector on ``device``.
+
+    The checkpoint is stored in fp16; loading it as float32 on CPU briefly
+    needs >6 GB and runs out of memory on typical 16 GB laptops. bfloat16 keeps
+    the model at ~2.8 GB with the same exponent range as float32. Set
+    ``ANONYMIZER_DTYPE`` (for example ``float32``) to override.
+    """
+    override = os.getenv("ANONYMIZER_DTYPE", "").strip()
+    if override:
+        dtype = getattr(torch, override, None)
+        if not isinstance(dtype, torch.dtype):
+            raise ValueError(f"Unsupported ANONYMIZER_DTYPE: {override!r}")
+        return dtype
+    if device == "mps":
+        return torch.float16
+    return torch.bfloat16
+
+
 class NerDetector:
     """Detect PII with the OpenMed multilingual privacy-filter model."""
 
@@ -283,7 +302,7 @@ class NerDetector:
         self._lock = threading.Lock()
 
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
+        dtype = resolve_dtype(self.device)
         cache = str(cache_dir or MODEL_CACHE_DIR)
 
         self.tokenizer = AutoTokenizer.from_pretrained(model_name or MODEL_NAME, cache_dir=cache)

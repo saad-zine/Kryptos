@@ -46,6 +46,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Build desktop SPA
+        run: npm run build:desktop
+
   privacy:
     name: Privacy sentinel tests (Python)
     runs-on: ubuntu-latest

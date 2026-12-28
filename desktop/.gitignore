@@ -1,0 +1,7 @@
+# Build outputs and generated artifacts (see desktop/README.md)
+build/
+src-tauri/target/
+src-tauri/binaries/
+src-tauri/gen/
+node_modules/
+dist/

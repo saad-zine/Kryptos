@@ -4,6 +4,7 @@ node_modules/
 .tanstack/
 .vercel/
 dist/
+dist-desktop/
 *.log
 .env
 .env.*

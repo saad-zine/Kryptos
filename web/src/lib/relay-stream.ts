@@ -46,21 +46,27 @@ export function extractText(payload: unknown): string {
   return "";
 }
 
+/** Text carried by one SSE `data:` line, or "" for comments/control events. */
+export function extractSseText(line: string): string {
+  if (!line.startsWith("data:")) return "";
+  const payload = line.slice(5).trim();
+  // Anthropic never sends it; on OpenAI it would fail JSON.parse and yield no text anyway.
+  if (payload === "[DONE]") return "";
+  try {
+    return extractText(JSON.parse(payload));
+  } catch {
+    // Keep-alive comments and non-JSON control events carry no text.
+    return "";
+  }
+}
+
 function enqueueEvent(
   controller: ReadableStreamDefaultController<Uint8Array>,
   encoder: TextEncoder,
   line: string,
 ) {
-  if (!line.startsWith("data:")) return;
-  const payload = line.slice(5).trim();
-  // Anthropic never sends it; on OpenAI it would fail JSON.parse and yield no text anyway.
-  if (payload === "[DONE]") return;
-  try {
-    const text = extractText(JSON.parse(payload));
-    if (text) controller.enqueue(encoder.encode(text));
-  } catch {
-    // Keep-alive comments and non-JSON control events carry no text.
-  }
+  const text = extractSseText(line);
+  if (text) controller.enqueue(encoder.encode(text));
 }
 
 /** Decode a provider SSE response into plain text. Both provider branches use

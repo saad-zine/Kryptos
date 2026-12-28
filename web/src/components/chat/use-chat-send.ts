@@ -12,7 +12,16 @@ import { configuredGroq, detectAndMask, type MaskResult } from "@/lib/detect";
 import { scanReply } from "@/lib/leak";
 import type { ChatStage } from "@/lib/stages";
 import { buildWire } from "@/lib/chat-wire";
+import { IS_DESKTOP } from "@/lib/desktop";
 import { relayChat } from "@/lib/relay";
+import { HOSTED_CHAT_MAX_MESSAGES } from "@/lib/relay-provider";
+import {
+  relayHostedChat,
+  relayHostedChatRun,
+  relayHostedRefund,
+  type HostedChatSession,
+} from "@/lib/relay-hosted";
+import { useQuotaStore } from "@/lib/quota-client";
 import { useVault, type ChatAttachment, type ChatMessage, type Thread } from "@/lib/store";
 import { pumpStream } from "./chat-stream";
 
@@ -83,6 +92,8 @@ export function useChatSend(session: SendSession) {
       isAnonymizeActive && (state.anonymizeScope === "both" || state.anonymizeScope === "text");
     const maskFiles =
       isAnonymizeActive && (state.anonymizeScope === "both" || state.anonymizeScope === "file");
+    const freeMode = apiKey.trim().length < 8;
+    const freeHosted = freeMode && useQuotaStore.getState().capabilities.hostedChat;
 
     setStages(
       isAnonymizeActive
@@ -123,7 +134,9 @@ export function useChatSend(session: SendSession) {
             ? "Scanning PII with Groq (pure LLM)"
             : groqReady
               ? "Scanning PII with Groq"
-              : "Scanning PII with the fine-tuned model",
+              : freeHosted
+                ? "Scanning PII with built-in rules"
+                : "Scanning PII with the fine-tuned model",
           state: "run",
         },
       ]);
@@ -204,7 +217,9 @@ export function useChatSend(session: SendSession) {
           ? `${promptEntities} ${promptEntities === 1 ? "entity" : "entities"} · reviewed preview`
           : promptOnline
             ? `${promptEntities} ${promptEntities === 1 ? "entity" : "entities"} found`
-            : "service offline · regex fallback",
+            : freeHosted
+              ? `${promptEntities} ${promptEntities === 1 ? "entity" : "entities"} · built-in rules (free web chat)`
+              : "service offline · regex fallback",
       });
     }
 
@@ -276,17 +291,35 @@ export function useChatSend(session: SendSession) {
       setPendingMessages([userMsg]);
     }
 
-    if (apiKey.trim().length < 8) {
-      setStages([]);
-      deliverHeld({
-        id: Math.random().toString(36).slice(2, 10),
-        role: "assistant",
-        held: true,
-        content:
-          "Nothing was sent. Add a key and this anonymized transcript is the only text your model will receive.",
-        masked: promptMasked,
-      });
-      return;
+    if (freeMode) {
+      const quota = useQuotaStore.getState();
+      const hosted = quota.capabilities.hostedChat;
+      const snapshot = quota.snapshot;
+      if (!hosted) {
+        setStages([]);
+        deliverHeld({
+          id: Math.random().toString(36).slice(2, 10),
+          role: "assistant",
+          held: true,
+          content: IS_DESKTOP
+            ? "Nothing was sent. The free hosted chat tier isn't available right now. Add your own API key in Settings to chat — only the anonymized transcript is sent to your provider."
+            : "Nothing was sent. Add a key and this anonymized transcript is the only text your model will receive.",
+        });
+        return;
+      }
+      if (snapshot && snapshot.chat.remaining <= 0) {
+        setStages([]);
+        quota.openLimit("chat", "device");
+        deliverHeld({
+          id: Math.random().toString(36).slice(2, 10),
+          role: "assistant",
+          held: true,
+          content: IS_DESKTOP
+            ? "Nothing was sent — you've used today's free hosted chat messages. Add your own API key or connect a local model in Settings for unlimited chat."
+            : "Nothing was sent — you've used today's free chat messages. Get Kryptos Local for unlimited chat, or add your own API key in Settings.",
+        });
+        return;
+      }
     }
 
     setBusy(true);
@@ -303,28 +336,74 @@ export function useChatSend(session: SendSession) {
       };
     }
 
+    const freeLabel = useQuotaStore.getState().capabilities.chatModelLabel || "the free model";
     if (isAnonymizeActive) {
       setStages((prev) => [
         ...prev,
-        { id: "send", label: `Sending to ${model}`, state: "run" },
+        { id: "send", label: `Sending to ${freeMode ? freeLabel : model}`, state: "run" },
       ]);
     }
 
     try {
-      const response = await relayChat({
-        data: {
-          provider,
-          apiKey: apiKey.trim(),
-          model,
-          baseUrl: baseUrl || "https://api.openai.com/v1",
-          messages: buildWire(history, provider),
-        },
-      });
-      patchStage("send", { state: "done" });
+      let response: Response;
+      if (freeMode) {
+        const quota = useQuotaStore.getState();
+        let wire = buildWire(history, "groq").slice(-HOSTED_CHAT_MAX_MESSAGES);
+        while (wire.length > 1 && wire[0]?.role !== "user") wire = wire.slice(1);
+        const charge = await relayHostedChat({ data: { messages: wire } });
+        quota.applyHeaders(charge.headers);
+        const startBody = (await charge.json().catch(() => ({}))) as Partial<HostedChatSession> & {
+          ok?: boolean;
+          error?: string;
+          reason?: "device" | "ip" | "unavailable";
+        };
+        if (!charge.ok || !startBody.ok || !startBody.pass) {
+          setStages([]);
+          if (charge.status === 429 || startBody.reason === "unavailable") {
+            useQuotaStore.getState().openLimit("chat", startBody.reason ?? "device");
+          }
+          deliverHeld({
+            id: Math.random().toString(36).slice(2, 10),
+            role: "assistant",
+            content: startBody.error || `Free chat failed (${charge.status})`,
+            held: true,
+          });
+          return;
+        }
+        if (startBody.snapshot) quota.applySnapshot(startBody.snapshot);
+        patchStage("send", { state: "done" });
+        try {
+          response = await relayHostedChatRun({ data: { pass: startBody.pass, messages: wire } });
+        } catch (err) {
+          // The run never reached the server (network drop): hand the run back.
+          try {
+            const refunded = await relayHostedRefund({
+              data: { kind: "chat", pass: startBody.pass },
+            });
+            if (refunded.snapshot) useQuotaStore.getState().applySnapshot(refunded.snapshot);
+          } catch {
+            /* best effort; the pass expires on its own */
+          }
+          throw err;
+        }
+        useQuotaStore.getState().applyHeaders(response.headers);
+      } else {
+        response = await relayChat({
+          data: {
+            provider,
+            apiKey: apiKey.trim(),
+            model,
+            baseUrl: baseUrl || "https://api.openai.com/v1",
+            messages: buildWire(history, provider),
+          },
+        });
+        patchStage("send", { state: "done" });
+      }
       if (!response.ok) {
         const errorBody = (await response.json().catch(() => ({}))) as {
           error?: string;
         };
+        if (freeMode) void useQuotaStore.getState().refresh();
         setStages([]);
         deliverHeld({
           id: Math.random().toString(36).slice(2, 10),

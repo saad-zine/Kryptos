@@ -1,9 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-// The dashboard is the main interface; the old home shortcut lands there too.
+// The hosted chat is the front door of the web demo; the dashboard stays at /dashboard.
 export const Route = createFileRoute("/")({
   beforeLoad: () => {
-    throw redirect({ to: "/dashboard" });
+    throw redirect({ to: "/chat" });
   },
   component: () => null,
 });

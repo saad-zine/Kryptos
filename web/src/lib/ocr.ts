@@ -4,7 +4,9 @@
 // never leaves the browser.
 
 import { abortError, doclingImage, doclingPage, type DoclingPhase } from "@/lib/docling";
+import type { TextSpan } from "@/lib/document-model";
 import { evaluateEmbeddedText, type EmbeddedTextItem } from "@/lib/ocr/pdf-text-quality";
+import { buildPageTextMap } from "@/lib/page-text";
 
 // pdf.js renders scanned pages at 2 px per PDF point, matching Docling's
 // coordinate contract and keeping page bitmaps small enough for a Web Worker.
@@ -132,18 +134,77 @@ async function fileToPage(file: File) {
   }
 }
 
+type EmbeddedViewport = {
+  width: number;
+  height: number;
+  convertToViewportPoint?: (x: number, y: number) => [number, number];
+};
+
+type PdfItemsPage = {
+  getViewport: (options: { scale: number }) => EmbeddedViewport;
+  getTextContent: () => Promise<{ items: (EmbeddedTextItem | undefined)[] }>;
+};
+
 type PdfDocument = {
   numPages: number;
-  getPage: (page: number) => Promise<{
-    getViewport: (options: { scale: number }) => { width: number; height: number };
-    getTextContent: () => Promise<{ items: (EmbeddedTextItem | undefined)[] }>;
-    render: (params: {
-      canvas: HTMLCanvasElement;
-      viewport: { width: number; height: number };
-    }) => { promise: Promise<void> };
-    cleanup?: () => void;
-  }>;
+  getPage: (page: number) => Promise<
+    PdfItemsPage & {
+      render: (params: {
+        canvas: HTMLCanvasElement;
+        viewport: { width: number; height: number };
+      }) => { promise: Promise<void> };
+      cleanup?: () => void;
+    }
+  >;
 };
+
+type PositionedEmbeddedItem = EmbeddedTextItem & {
+  transform?: number[];
+  width?: number;
+  height?: number;
+};
+
+/**
+ * Rebuild embedded PDF text in reading order (lines grouped by vertical
+ * position, spans left to right), matching the document pipeline. Joining
+ * every item with spaces lets NER merge values across line and column
+ * boundaries ("Morocco Client", "Nadia Bennani Bank").
+ */
+function layoutEmbeddedText(
+  items: readonly (EmbeddedTextItem | undefined)[],
+  viewport: EmbeddedViewport,
+): string {
+  const convert = viewport.convertToViewportPoint;
+  if (!convert) return "";
+  const vw = Math.max(1, viewport.width);
+  const vh = Math.max(1, viewport.height);
+  const toPoint = (x: number, y: number) => viewport.convertToViewportPoint!(x, y);
+  const spans: TextSpan[] = [];
+  for (const item of items) {
+    if (!item || typeof item.str !== "string") continue;
+    const value = item.str.trim();
+    if (!value) continue;
+    const positioned = item as PositionedEmbeddedItem;
+    const transform = Array.isArray(positioned.transform) ? positioned.transform : [];
+    const x = Number(transform[4]);
+    const y = Number(transform[5]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const [vx, vy] = toPoint(x, y);
+    const width = Math.max(0, Number(positioned.width) || 0);
+    const height = Math.max(0, Number(positioned.height) || 0);
+    spans.push({
+      text: value,
+      rect: {
+        x: Math.min(vx, vx + width) / vw,
+        y: (vy - height) / vh,
+        width: Math.max(1, Math.abs(width)) / vw,
+        height: Math.max(1, Math.abs(height)) / vh,
+      },
+      source: "embedded",
+    });
+  }
+  return spans.length > 0 ? buildPageTextMap(spans).text : "";
+}
 
 type PdfHandle = {
   document: PdfDocument;
@@ -180,13 +241,11 @@ async function pdfText(file: File, options: OcrOptions = {}) {
 
       // Judge the embedded layer on character/word quality, not just length:
       // a corrupt font mapping can produce plenty of garbage characters.
-      const embedded = evaluateEmbeddedText(
-        ((await page.getTextContent()).items as (EmbeddedTextItem | undefined)[]).filter(
-          (item): item is EmbeddedTextItem => Boolean(item),
-        ),
-      );
+      const items = (await page.getTextContent()).items as (EmbeddedTextItem | undefined)[];
+      const embedded = evaluateEmbeddedText(items.filter((item): item is EmbeddedTextItem => Boolean(item)));
       if (embedded.quality.usable) {
-        pages.push(embedded.text);
+        const layout = layoutEmbeddedText(items, page.getViewport({ scale: 1 }));
+        pages.push(layout || embedded.text);
         onProgress?.({ stage: "extracting", ...at(index / pdf.numPages) });
         page.cleanup?.();
         continue;

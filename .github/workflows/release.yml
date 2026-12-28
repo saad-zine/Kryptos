@@ -1,0 +1,165 @@
+name: Release Kryptos Local
+
+# Push a version tag (for example `v1.0.0`) or run this workflow manually from
+# the Actions tab. The version comes from desktop/src-tauri/tauri.conf.json.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Base URL that serves the model bundle (model_v2/, vision/, easyocr/).
+  # Set the repository variable KRYPTOS_MODEL_BASE_URL to the public HTTPS
+  # bucket (Hugging Face, Cloudflare R2, ...). Baked into the desktop binary.
+  KRYPTOS_MODEL_BASE_URL: ${{ vars.KRYPTOS_MODEL_BASE_URL }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x86_64
+            triple: x86_64-pc-windows-msvc
+            bundles: nsis
+          - os: macos-latest # Apple silicon (arm64)
+            platform: darwin-aarch64
+            triple: aarch64-apple-darwin
+            bundles: app,dmg
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+            triple: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev rpm
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build desktop web UI (static SPA)
+        working-directory: web
+        run: npm run build:desktop
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install CPU-only PyTorch (Linux / Windows)
+        if: runner.os != 'macOS'
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+
+      - name: Install PyTorch (macOS)
+        if: runner.os == 'macOS'
+        run: python -m pip install torch torchvision
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller
+          python -m pip install -e ".[api,ocr]"
+
+      - name: Build Python sidecars
+        run: python desktop/scripts/build_sidecars.py --target-triple ${{ matrix.triple }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+
+      - name: Build Tauri app and installer
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles ${{ matrix.bundles }}
+
+      - name: Collect installer with its stable asset name
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bundle="desktop/src-tauri/target/release/bundle"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            src=$(find "$bundle/nsis" -maxdepth 1 -name '*.exe' | head -n 1)
+            cp "$src" dist/Kryptos-Setup.exe
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            src=$(find "$bundle/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)
+            cp "$src" dist/Kryptos.dmg
+          else
+            src=$(find "$bundle/appimage" -maxdepth 1 -name '*.AppImage' | head -n 1)
+            cp "$src" dist/Kryptos.AppImage
+            deb=$(find "$bundle/deb" -maxdepth 1 -name '*.deb' | head -n 1)
+            cp "$deb" dist/Kryptos.deb
+          fi
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Write update feed (latest.json)
+        run: python desktop/scripts/make_latest_json.py --output dist/latest.json
+
+      - name: Read version
+        id: version
+        run: echo "version=$(python -c "import json; print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Kryptos Local v${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          files: dist/*

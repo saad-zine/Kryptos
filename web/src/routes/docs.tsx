@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { FileCheck2, ScanFace, Bot, ShieldCheck, type LucideIcon } from "lucide-react";
 import { DocumentInspector } from "@/components/docs/document-inspector";
+import { IS_DESKTOP } from "@/lib/desktop";
 import { PatientDocument } from "@/components/docs/sample-document";
 
 export const Route = createFileRoute("/docs")({
@@ -16,8 +17,24 @@ export function HowItWorks() {
     <div className="mx-auto max-w-3xl">
       <p className="text-[15px] leading-relaxed text-muted">
         Personal notes, documents and photos carry details that other people and AI services
-        rarely need. Kryptos keeps the context and replaces the details — everything runs on your
-        device, so the original never leaves it.
+        rarely need. Kryptos keeps the context and replaces the details before they leave your
+        hands.
+      </p>
+      <p className="mt-3 text-[13px] leading-relaxed text-muted">
+        {IS_DESKTOP ? (
+          <>
+            Kryptos Local runs everything on this machine: the fine-tuned detector, OCR, face
+            cover and masking. There is no account and no daily limit. Add your own AI provider
+            key in Settings (or point it at a local model) when you want to chat.
+          </>
+        ) : (
+          <>
+            On this hosted demo you get 3 anonymizations and 3 chat messages per day. Masking runs
+            in your browser, and the free hosted detector uses a server-side model for the first
+            pages of a document. Install <span className="text-fg">Kryptos Local</span> to run the
+            fine-tuned detector on your own machine with no daily limit.
+          </>
+        )}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -46,9 +63,11 @@ export function HowItWorks() {
             <ShieldCheck className="size-4" aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
-            <h3 className="text-[13px] font-bold text-fg">Protected on your device</h3>
+            <h3 className="text-[13px] font-bold text-fg">Protected before it leaves</h3>
             <p className="mt-0.5 text-xs leading-relaxed text-muted">
-              Detection, redaction and face cover all run locally. Nothing is sent to a server.
+              {IS_DESKTOP
+                ? "Redaction, face cover and chat masking run on this machine. Only the anonymized text you choose to send reaches your AI provider."
+                : "Redaction, face cover and chat masking run in your browser. Kryptos Local runs the full detector on your machine; the web demo also offers a capped free hosted detector."}
             </p>
           </div>
         </div>

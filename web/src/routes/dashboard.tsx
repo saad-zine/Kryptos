@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { MarkBlur, MarkIncognito } from "@/components/marks";
+import { IS_DESKTOP } from "@/lib/desktop";
 import type { Activity } from "@/lib/store";
 import type { Hit, EntityKind } from "@/lib/anonymize";
 import { useVault } from "@/lib/store";
@@ -96,7 +97,7 @@ function Dashboard() {
               to="/anonymize"
               icon={<MarkIncognito className="size-4.5" />}
               title="Anonymize"
-              note="Text, PDFs and images · runs locally"
+              note="Text, PDFs and images · masked before export"
             />
             <QuickAction
               to="/blur"
@@ -108,7 +109,11 @@ function Dashboard() {
               to="/chat"
               icon={<Bot className="size-4.5" strokeWidth={1.75} />}
               title="Private chat"
-              note="Your own key · details stay on device"
+              note={
+                IS_DESKTOP
+                  ? "3 free hosted chats/day · unlimited with your own key or local model"
+                  : "Free 3/day on web · unlimited with Kryptos Local"
+              }
             />
           </motion.nav>
 

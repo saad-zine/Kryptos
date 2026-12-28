@@ -26,6 +26,7 @@ Thumbs.db
 # Project-specific
 data/
 models/*.onnx
+models/easyocr/
 *.log
 .pytest_cache/
 .ruff_cache/

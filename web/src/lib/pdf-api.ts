@@ -3,9 +3,10 @@
 // the status headers. The PDF text layer is raw OCR text (not anonymised);
 // only faces are blurred.
 
+import { IS_DESKTOP } from "@/lib/desktop";
 import { isImageFile, isPdfFile } from "@/lib/ocr";
 
-const DEFAULT_API_URL = "http://localhost:8000";
+const DEFAULT_API_URL = IS_DESKTOP ? "http://127.0.0.1:8765" : "http://localhost:8000";
 const configured = import.meta.env.VITE_ANONYMIZER_API_URL;
 
 export const ANONYMIZER_API_URL = (
@@ -54,8 +55,10 @@ export async function anonymizeToPdf(
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new Error(
-      `Couldn't reach the PDF anonymisation service at ${ANONYMIZER_API_URL}. ` +
-        "Start it with: uv run --extra api uvicorn anonymizer.api.app:app --port 8000",
+      IS_DESKTOP
+        ? "Kryptos Local's document engine isn't responding yet. It may still be starting up - wait a moment and try again."
+        : `Couldn't reach the PDF anonymisation service at ${ANONYMIZER_API_URL}. ` +
+            "Start it with: uv run --extra api uvicorn anonymizer.api.app:app --port 8000",
     );
   }
 

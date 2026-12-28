@@ -1,0 +1,78 @@
+---
+title: Kryptos architecture
+---
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#ffffff","primaryTextColor":"#000000","primaryBorderColor":"#000000","lineColor":"#000000","secondaryColor":"#ffffff","secondaryTextColor":"#000000","secondaryBorderColor":"#000000","tertiaryColor":"#ffffff","tertiaryTextColor":"#000000","tertiaryBorderColor":"#000000","background":"#ffffff","mainBkg":"#ffffff","nodeBorder":"#000000","clusterBkg":"#ffffff","clusterBorder":"#000000","edgeLabelBackground":"#ffffff","textColor":"#000000","fontFamily":"Arial, sans-serif"}}}%%
+flowchart LR
+  User([User])
+
+  subgraph Browser["Browser — Kryptos web app"]
+    direction TB
+    Routes["Routes<br/>Dashboard · Anonymize · Chat · History · Settings · Docs"]
+    Composer["Composer + live anonymized preview"]
+    Detect["Detection orchestrator<br/>detect.ts"]
+    LocalRules["Local masking<br/>regex/checksum rules · glossary · faker · ledger"]
+    Docs["Document pipeline<br/>pdf-pipeline · Docling worker · Tesseract OCR · MediaPipe faces · canvas redaction"]
+    Leak["Reply audit + leak scan<br/>leak.ts · chat-wire.ts"]
+    Store[("Browser storage<br/>localStorage vault · IndexedDB history · Cache Storage")]
+  end
+
+  subgraph AppServer["TanStack Start server functions — local Node or Vercel Nitro"]
+    Relay["Relay<br/>relay.ts — chat · model discovery · Groq detection"]
+  end
+
+  subgraph LocalServices["Optional local Python services"]
+    NER["anonymizer.service :8123<br/>Fine-tuned NER model_v2 · PyTorch CUDA/CPU"]
+    FaceAPI["FastAPI imaging API :8000<br/>OpenCV OCR · YuNet face blur · PDF/PNG"]
+  end
+
+  subgraph Azure["Azure hosting"]
+    ACR["Azure Container Registry<br/>kryptosdetectsaad"]
+    ACA["Azure Container App<br/>kryptos-detect · 4 vCPU / 8 GiB · port 8123"]
+  end
+
+  subgraph External["External services"]
+    Provider["User's LLM provider API"]
+    Groq["Groq API"]
+    CDN["Public asset CDN<br/>OCR · MediaPipe · WASM models"]
+  end
+
+  subgraph Repo["Build and deploy"]
+    Weights[("training/model_v2<br/>2.8 GB checkpoint")]
+    Docker["Dockerfile.detect / Dockerfile.api"]
+    GitHub["GitHub<br/>saad-zine/Kryptos"]
+    CI["GitHub Actions CI<br/>typecheck · lint · tests · build"]
+    Vercel["Vercel / Nitro web host"]
+  end
+
+  User --> Routes
+  Routes --> Composer
+  Routes --> Docs
+  Routes --> Store
+
+  Composer --> Detect
+  Composer --> Leak
+  Docs --> Detect
+  Docs --> Store
+  Docs -.->|"optional Blur faces → PDF"| FaceAPI
+
+  Detect --> LocalRules
+  Detect --> NER
+  Detect --> Relay
+  Detect --> Store
+  Composer -->|"masked messages"| Relay
+  Relay -->|"masked reply"| Leak
+  Relay --> Provider
+  Relay --> Groq
+  Routes --> CDN
+  Docs --> CDN
+
+  NER --> Weights
+  Weights --> Docker
+  Docker --> ACR
+  ACR --> ACA
+  ACA -.->|"optional remote detector URL"| Detect
+
+  GitHub --> CI
+  GitHub --> Vercel
+  Vercel --> Browser
+  Browser -->|"user-triggered fetch"| Relay

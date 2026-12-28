@@ -1,5 +1,7 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { DesktopGate } from "@/components/desktop-gate";
 import { Shell } from "@/components/shell";
+import { IS_DESKTOP } from "@/lib/desktop";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Kryptos";
@@ -39,9 +41,17 @@ export const Route = createRootRoute({
         />
       </head>
       <body>
-        <Shell>
-          <Outlet />
-        </Shell>
+        {IS_DESKTOP ? (
+          <DesktopGate>
+            <Shell>
+              <Outlet />
+            </Shell>
+          </DesktopGate>
+        ) : (
+          <Shell>
+            <Outlet />
+          </Shell>
+        )}
         <Scripts />
       </body>
     </html>

@@ -101,6 +101,7 @@ const ORG_SUFFIXES = [
   "Group",
   "Partners",
   "Holdings",
+  "Bank",
   "Clinic",
   "Systems",
   "Consulting",
@@ -138,6 +139,29 @@ const STREET_NAMES = [
 ] as const;
 
 const STREET_SUFFIXES = ["Street", "Avenue", "Lane", "Road", "Boulevard", "Way"] as const;
+
+// City-only address values ("Casablanca") get a city surrogate, not a street
+// line: it keeps the same shape and still fits the original text box.
+const CITY_NAMES = [
+  "Valencia",
+  "Brighton",
+  "Marseille",
+  "Portland",
+  "Sevilla",
+  "Bilbao",
+  "Rabat",
+  "Verona",
+  "Bristol",
+  "Marrakech",
+  "Dublin",
+  "Cork",
+  "Antwerp",
+  "Tanger",
+  "Agadir",
+  "Meknes",
+  "Nantes",
+  "Genoa",
+] as const;
 
 function hash(input: string): number {
   let value = 2166136261;
@@ -282,13 +306,26 @@ function fakeIp(rand: () => number): string {
 
 function fakeDate(original: string, rand: () => number): string {
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(original);
-  const year = 2015 + Math.floor(rand() * 12);
+  const slash = /^(\d{1,2})([/.])(\d{1,2})\2(\d{2,4})$/.exec(original);
+  const REFERENCE_YEAR = 2026;
+  const originalYear = iso
+    ? Number(iso[1])
+    : slash
+      ? slash[4].length === 4
+        ? Number(slash[4])
+        : 2000 + Number(slash[4])
+      : null;
+  // A date old enough to be a birth date stays a plausible adult birth year;
+  // recent dates stay recent instead of jumping a century or into childhood.
+  const year =
+    originalYear !== null && originalYear <= REFERENCE_YEAR - 18
+      ? 1972 + Math.floor(rand() * 30)
+      : 2018 + Math.floor(rand() * 9);
   const month = 1 + Math.floor(rand() * 12);
   const day = 1 + Math.floor(rand() * 28);
   if (iso) {
     return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   }
-  const slash = /^(\d{1,2})([/.])(\d{1,2})\2(\d{2,4})$/.exec(original);
   if (slash) {
     const sep = slash[2];
     const d = String(day).padStart(slash[1].length, "0");
@@ -299,6 +336,33 @@ function fakeDate(original: string, rand: () => number): string {
   return shapeDigits(original, rand);
 }
 
+function fakeOrg(original: string, rand: () => number): string {
+  // Keep the legal ending of a company name ("Capital Partners", "Holdings",
+  // "Labs") and swap the brand for a different one. It reads like a real
+  // company and keeps roughly the same length on a document.
+  const words = original.trim().split(/\s+/).filter(Boolean);
+  let keepFrom = words.length;
+  while (keepFrom > 0 && words.length - keepFrom < 3) {
+    const word = words[keepFrom - 1].replace(/[^A-Za-z&]/g, "");
+    if (!(ORG_SUFFIXES as readonly string[]).includes(word)) break;
+    keepFrom -= 1;
+  }
+  const prefix = words.slice(0, keepFrom).join(" ");
+  const suffix = words.slice(keepFrom).join(" ");
+  let brand = pick(rand, ORG_PREFIXES);
+  for (let attempt = 0; attempt < 8 && brand === prefix; attempt += 1) {
+    brand = pick(rand, ORG_PREFIXES);
+  }
+  const index = (ORG_PREFIXES as readonly string[]).indexOf(brand);
+  if (brand === prefix && index >= 0) {
+    brand = ORG_PREFIXES[(index + 1) % ORG_PREFIXES.length];
+  }
+  if (suffix) return `${brand} ${suffix}`;
+  // One-word companies (banks, brands) get a neutral corporate ending.
+  const generic = ["Group", "Holdings", "Capital", "Partners", "Labs", "Systems"] as const;
+  return `${brand} ${pick(rand, generic)}`;
+}
+
 function fakeAddress(original: string, rand: () => number): string {
   // Postal-code shaped values keep a postal-code shape.
   if (/^\d{5}(?:-\d{4})?$/.test(original)) {
@@ -306,6 +370,23 @@ function fakeAddress(original: string, rand: () => number): string {
       ? digits(rand, 5)
       : `${digits(rand, 5)}-${digits(rand, 4)}`;
   }
+  // A bare city or region name gets another place name instead of a street
+  // address that would never fit the original box.
+  const words = original.trim().split(/\s+/).filter(Boolean);
+  const streetLike = /(?:street|avenue|lane|road|boulevard|way|rue|place|chemin)\b/i.test(original);
+  if (!/\d/.test(original) && words.length <= 2 && !streetLike) {
+    return pick(rand, CITY_NAMES);
+  }
+  // Keep a trailing ", City" and reuse the standalone city fake so the
+  // address line and any "Casablanca" elsewhere in the document agree.
+  const cityPart = /^(.+?),\s*([A-Za-z][A-Za-z .'-]*)$/.exec(original.trim());
+  if (cityPart) {
+    return `${fakeStreet(cityPart[1], rand)}, ${fakeFor("ADDRESS", cityPart[2].trim())}`;
+  }
+  return fakeStreet(original, rand);
+}
+
+function fakeStreet(original: string, rand: () => number): string {
   const number = 1 + Math.floor(rand() * 899);
   const street = pick(rand, STREET_NAMES);
   const suffix = pick(rand, STREET_SUFFIXES);
@@ -317,8 +398,21 @@ function fakeAddress(original: string, rand: () => number): string {
 
 function fakePhone(original: string, rand: () => number): string {
   const replace = (pattern: string) =>
-    pattern.replace(/[0-9]/g, () => String(Math.floor(rand() * 10)));
-  if (original.includes("+212")) return `+212 6${replace("## ## ## ##")}`;
+    pattern.replace(/#/g, () => String(Math.floor(rand() * 10)));
+  // Keep the original grouping and country code; only swap the subscriber
+  // digits so "+212 661 234 567" reads as a real Moroccan mobile of the
+  // same shape instead of a different grouping.
+  if (original.includes("+212")) {
+    let first = true;
+    return original.replace(/\d/g, (digit, offset) => {
+      if (offset <= original.indexOf("+212") + 3) return digit;
+      if (first) {
+        first = false;
+        return "6";
+      }
+      return String(Math.floor(rand() * 10));
+    });
+  }
   if (original.includes("+33")) return `+33 6 ${replace("## ## ## ##")}`;
   if (original.trim().startsWith("(")) return `(${replace("###")}) ${replace("###")}-${replace("####")}`;
   return shapeDigits(original, rand);
@@ -334,7 +428,7 @@ export function fakeFor(kind: EntityKind, value: string, attempt = 0): string {
     case "PERSON":
       return `${pick(rand, FIRST_NAMES)} ${pick(rand, LAST_NAMES)}`;
     case "ORG":
-      return `${pick(rand, ORG_PREFIXES)} ${pick(rand, ORG_SUFFIXES)}`;
+      return fakeOrg(value, rand);
     case "EMAIL": {
       const first = pick(rand, FIRST_NAMES).toLowerCase();
       const last = pick(rand, LAST_NAMES).toLowerCase();
@@ -364,11 +458,15 @@ export function fakeFor(kind: EntityKind, value: string, attempt = 0): string {
   }
 }
 
-function collides(candidate: string, used: ReadonlySet<string>): boolean {
+function collides(candidate: string, used: ReadonlySet<string>, kind: EntityKind): boolean {
   if (used.has(candidate)) return true;
+  // An address that keeps the ", City" ending intentionally shares that city
+  // with the standalone city fake elsewhere in the same document; only the
+  // street part needs to be distinct.
+  const probe = kind === "ADDRESS" && candidate.includes(",") ? candidate.split(",")[0] : candidate;
   for (const existing of used) {
     if (!existing) continue;
-    if (existing.includes(candidate) || candidate.includes(existing)) return true;
+    if (existing.includes(probe) || probe.includes(existing)) return true;
   }
   return false;
 }
@@ -380,21 +478,23 @@ export function generateUniqueFake(
   used: ReadonlySet<string>,
   originalText = "",
 ): string {
+  const clashes = (candidate: string) =>
+    !candidate ||
+    candidate === value ||
+    collides(candidate, used, kind) ||
+    Boolean(originalText && originalText.includes(candidate));
   for (let attempt = 0; attempt < 1000; attempt += 1) {
     const candidate = fakeFor(kind, value, attempt);
-    if (!candidate || candidate === value) continue;
-    if (collides(candidate, used)) continue;
-    if (originalText && originalText.includes(candidate)) continue;
+    if (clashes(candidate)) continue;
     return candidate;
   }
-  // Extremely unlikely (the candidate space is much larger than 1000), but
-  // never return a colliding value: append the attempt index until unique.
-  const base = fakeFor(kind, value, 1000);
-  let suffix = 1;
-  let fallback = `${base} ${suffix}`;
-  while (collides(fallback, used) || (originalText && originalText.includes(fallback))) {
-    suffix += 1;
-    fallback = `${base} ${suffix}`;
+  // Extremely unlikely (the candidate space is much larger than 1000). Vary
+  // the seed instead of appending a suffix, which could inherit the same
+  // collision forever.
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const candidate = fakeFor(kind, `${value}#${attempt}`, 0);
+    if (clashes(candidate)) continue;
+    return candidate;
   }
-  return fallback;
+  return fakeFor(kind, value, 1000);
 }

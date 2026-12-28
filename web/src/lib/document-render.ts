@@ -31,7 +31,6 @@ export type RenderedDocument = {
 };
 
 const PADDING_PX = 3;
-const MIN_FONT_PX = 6;
 const JPEG_QUALITY = 0.9;
 
 type PdfPageLike = {
@@ -95,6 +94,57 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number)
   });
 }
 
+const TOKEN_FONT_STACK = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+
+type Rgb = [number, number, number];
+
+function readPixel(ctx: CanvasRenderingContext2D, x: number, y: number): Rgb | null {
+  try {
+    const px = ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+    return [px[0], px[1], px[2]];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pick the page colour around an entity box instead of trusting one pixel.
+ * A redaction often sits next to a table rule, a coloured header or another
+ * line of text; sampling a ring and taking the per-channel median ignores those
+ * outliers and blends the replacement into the real page background.
+ */
+function backgroundAround(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  canvasWidth: number,
+  canvasHeight: number,
+): Rgb {
+  const samples: Rgb[] = [];
+  const push = (px: number, py: number) => {
+    if (px < 0 || py < 0 || px >= canvasWidth || py >= canvasHeight) return;
+    const value = readPixel(ctx, px, py);
+    if (value) samples.push(value);
+  };
+  const gap = 6;
+  for (const fraction of [0.06, 0.25, 0.5, 0.75, 0.94]) {
+    push(x + width * fraction, y - gap);
+    push(x + width * fraction, y + height + gap);
+  }
+  for (const fraction of [0.25, 0.5, 0.75]) {
+    push(x - gap, y + height * fraction);
+    push(x + width + gap, y + height * fraction);
+  }
+  if (samples.length === 0) return [255, 255, 255];
+  const median = (channel: 0 | 1 | 2) => {
+    const values = samples.map((sample) => sample[channel]).sort((a, b) => a - b);
+    return values[Math.floor(values.length / 2)];
+  };
+  return [median(0), median(1), median(2)];
+}
+
 function drawToken(
   ctx: CanvasRenderingContext2D,
   token: string,
@@ -102,18 +152,29 @@ function drawToken(
   y: number,
   width: number,
   height: number,
+  background: Rgb,
 ) {
-  // Pick a readable font size that fits the redacted box without spilling into
-  // neighboring content. If the token is long, it shrinks down to a floor.
-  let size = Math.max(MIN_FONT_PX, Math.min(height * 0.72, 13));
-  ctx.font = `600 ${size}px ui-sans-serif, system-ui, sans-serif`;
-  while (size > MIN_FONT_PX && ctx.measureText(token).width > width - 2) {
+  const maxWidth = Math.max(1, width - 1);
+  // Match the size of the text being replaced: rect heights track the source
+  // line height, so a heading gets a heading-sized fake and body copy gets
+  // body-sized fakes. Shrink only when a longer surrogate would spill into a
+  // neighbouring field; never overflow or shift into the field label.
+  let size = Math.max(9, Math.min(height * 0.78, 68));
+  const setFont = () => {
+    ctx.font = `700 ${size}px ${TOKEN_FONT_STACK}`;
+  };
+  setFont();
+  let measured = ctx.measureText(token).width;
+  while (size > 8 && measured > maxWidth) {
     size -= 0.5;
-    ctx.font = `600 ${size}px ui-sans-serif, system-ui, sans-serif`;
+    setFont();
+    measured = ctx.measureText(token).width;
   }
-  ctx.fillStyle = "#14532d";
+  const luminance = (0.299 * background[0] + 0.587 * background[1] + 0.114 * background[2]) / 255;
+  ctx.fillStyle = luminance < 0.52 ? "#f4f7ef" : "#0b1420";
+  ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(token, x + 1, y + height / 2, Math.max(1, width - 2));
+  ctx.fillText(token, x, y + height / 2 + size * 0.04, maxWidth);
 }
 
 function pixelateRegion(
@@ -168,6 +229,39 @@ function pixelateRegion(
   ctx.restore();
 }
 
+function colorDistance(a: Rgb, b: Rgb) {
+  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+}
+
+/**
+ * Measure how much empty page sits directly to the right of a redaction box
+ * before the next glyph or rule. A longer fake may borrow that whitespace so
+ * it can stay at the original font size instead of shrinking.
+ */
+function freeSpaceRight(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  background: Rgb,
+  canvasWidth: number,
+): number {
+  const start = Math.round(x + width + 2);
+  const limit = Math.min(canvasWidth - 1, start + Math.round(width * 0.65));
+  if (limit <= start) return 0;
+  const rows = [0.3, 0.5, 0.7].map((fraction) => Math.round(y + height * fraction));
+  for (let px = start; px < limit; px += 1) {
+    for (const py of rows) {
+      const pixel = readPixel(ctx, px, py);
+      if (pixel && colorDistance(pixel, background) > 70) {
+        return Math.max(0, px - start - 1);
+      }
+    }
+  }
+  return limit - start;
+}
+
 function expandBoxes(
   rects: Rect[],
   canvasWidth: number,
@@ -192,18 +286,6 @@ export function drawRedactedPage(
   canvasWidth: number,
   canvasHeight: number,
 ) {
-  // Sample the page background next to each box so redaction patches blend in
-  // instead of leaving white rectangles on tinted or scanned pages.
-  const backgroundAt = (x: number, y: number, w: number, h: number) => {
-    try {
-      const sampleX = Math.max(0, Math.min(canvasWidth - 1, Math.round(x + w + 3)));
-      const sampleY = Math.max(0, Math.min(canvasHeight - 1, Math.round(y + h / 2)));
-      const pixel = ctx.getImageData(sampleX, sampleY, 1, 1).data;
-      return `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
-    } catch {
-      return "#ffffff";
-    }
-  };
   for (const item of enabledOccurrences(pageIndex, entities, disabled)) {
     const boxes = expandBoxes(item.rects, canvasWidth, canvasHeight);
     if (boxes.length === 0) continue;
@@ -217,16 +299,34 @@ export function drawRedactedPage(
       unionRight = Math.max(unionRight, box.x + box.width);
       unionBottom = Math.max(unionBottom, box.y + box.height);
     }
+    const boxX = Math.max(0, unionX);
+    const boxY = Math.max(0, unionY);
+    const boxWidth = Math.max(1, Math.min(canvasWidth - boxX, unionRight - unionX));
+    const boxHeight = Math.max(1, Math.min(canvasHeight - boxY, unionBottom - unionY));
+    const background = backgroundAround(
+      ctx,
+      boxX,
+      boxY,
+      boxWidth,
+      boxHeight,
+      canvasWidth,
+      canvasHeight,
+    );
     ctx.save();
-    for (const box of boxes) {
-      ctx.fillStyle = backgroundAt(box.x, box.y, box.width, box.height);
-      ctx.fillRect(box.x, box.y, box.width, box.height);
-    }
-    const x = Math.max(0, unionX);
-    const y = Math.max(0, unionY);
-    const width = Math.max(1, Math.min(canvasWidth - x, unionRight - unionX));
-    const height = Math.max(1, Math.min(canvasHeight - y, unionBottom - unionY));
-    drawToken(ctx, item.label, x, y, width, height);
+    // Clear every glyph rect with the same sampled page colour so the
+    // replacement reads as edited copy, not as a tinted highlight block.
+    ctx.fillStyle = `rgb(${background[0]}, ${background[1]}, ${background[2]})`;
+    for (const box of boxes) ctx.fillRect(box.x, box.y, box.width, box.height);
+    const extraRight = freeSpaceRight(
+      ctx,
+      boxX,
+      boxY,
+      boxWidth,
+      boxHeight,
+      background,
+      canvasWidth,
+    );
+    drawToken(ctx, item.label, boxX, boxY, boxWidth + extraRight, boxHeight, background);
     ctx.restore();
   }
 

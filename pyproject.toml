@@ -68,6 +68,9 @@ select = ["E", "F", "I", "UP", "B", "C4", "SIM", "T20"]
 [tool.ruff.lint.isort]
 known-first-party = ["anonymizer"]
 
+[tool.ruff.lint.per-file-ignores]
+"desktop/scripts/*.py" = ["T201"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

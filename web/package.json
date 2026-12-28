@@ -9,7 +9,9 @@
   "scripts": {
     "dev": "vite dev --port 3000",
     "dev:all": "node ../scripts/dev-all.mjs",
+    "dev:desktop": "vite dev --mode desktop --port 1420",
     "build": "vite build",
+    "build:desktop": "vite build --mode desktop && node scripts/check-desktop-build.mjs",
     "preview": "vite preview --port 3000",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
