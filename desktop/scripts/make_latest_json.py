@@ -33,8 +33,9 @@ PLATFORM_ASSETS = {
 
 def default_notes(version: str) -> str:
     return (
-        f"Kryptos Local {version}: unlimited on-device anonymization and chat, "
-        "first-run model download with resume and checksum verification."
+        f"Kryptos Local {version}: unlimited on-device anonymization, chat with "
+        "your own key or 3 free hosted messages/day, first-run model download "
+        "with resume and checksum verification."
     )
 
 
