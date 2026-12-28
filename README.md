@@ -2,6 +2,8 @@
 
 **Live:** [kryptosai.vercel.app](https://kryptosai.vercel.app)
 
+https://github.com/user-attachments/assets/b16f1fd6-42c4-4261-a9e0-a127cbd10be2
+
 Some things are meant to stay yours. Kryptos quietly finds the personal details hiding in your text, chats and documents and masks them before they travel, so you can share the work without sharing the person behind it. No drama, no data trail: just a calm, local-first wall between your private life and the models you use.
 
 
